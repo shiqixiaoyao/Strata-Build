@@ -169,16 +169,29 @@ extension LCUtils {
         }
     }
     
-    /// URL schemes that make a store grant JIT to the asking process, in preference order.
-    /// SideStore has always answered on sidestore://, while AltStore renamed its scheme in
-    /// 2.x (altstore-classic) and keeps the old one only for older builds.
+    /// URL schemes that can wake a store up. AltStore registers exactly two in its Info.plist
+    /// ("altstore" and "altstore-com.rileytestut.AltStore"), so there is no "classic" variant
+    /// to probe — older AltStore builds answered on "altstore" too.
     public static func storeEnableJITSchemes(forAltStore isAltStore: Bool) -> [String] {
-        return isAltStore ? ["altstore-classic", "altstore"] : ["sidestore"]
+        return isAltStore ? ["altstore"] : ["sidestore"]
     }
     
     /// Same list, used when the store has to hand over a signing certificate.
     public static func storeCertificateSchemes(forAltStore isAltStore: Bool) -> [String] {
-        return isAltStore ? ["altstore-classic", "altstore"] : ["sidestore"]
+        return isAltStore ? ["altstore"] : ["sidestore"]
+    }
+    
+    /// AltStore cannot be asked to enable JIT over a URL. EnableJITOperation.swift opens the
+    /// target app itself and then sends EnableUnsignedCodeExecutionRequest(processName:) to
+    /// AltServer, which attaches over the network — so the switch has to be flipped by hand
+    /// from AltStore's UI while AltServer runs on the same Wi-Fi.
+    public static let altStoreManualJITHint = """
+    已切到 AltStore。请长按 LiveContainer → 开启 JIT（AltServer 需与手机在同一 Wi-Fi），然后切回这里，正在等待 JIT 的 App 会自己继续。
+    """
+    
+    /// SideStore keeps answering on sidestore://enable-jit, so only AltStore needs the manual path.
+    public static func storeNeedsManualJIT(forAltStore isAltStore: Bool) -> Bool {
+        return isAltStore
     }
     
     public static func removeAppKeychain(dataUUID label: String) {
@@ -427,24 +440,34 @@ extension LCUtils {
             }
             await UIApplication.shared.open(launchURL)
         } else if jitEnabler == .SideStore || jitEnabler == .AltStore {
-            // Both stores enable JIT on the process that asks for it. SideStore has kept
-            // the same scheme forever, while AltStore renamed its own scheme in 2.x, so
-            // probe what is actually installed instead of assuming one of them.
-            let storeName = jitEnabler == .AltStore ? "AltStore" : "SideStore"
-            onServerMessage?("JIT acquisition will continue in \(storeName).")
+            // SideStore answers on sidestore://enable-jit and flips the bit on the asking
+            // process. AltStore has no such route at all: its EnableJITOperation launches the
+            // app and asks AltServer to attach to the process by name, so all we can do is
+            // bring AltStore forward and tell the user what to long-press.
+            let isAltStore = (jitEnabler == .AltStore)
+            let storeName = isAltStore ? "AltStore" : "SideStore"
             var opened = false
-            if let bundleId = Bundle.main.bundleIdentifier {
-                for scheme in LCUtils.storeEnableJITSchemes(forAltStore: jitEnabler == .AltStore) {
-                    guard let url = URL(string: "\(scheme)://enable-jit?bundle-id=\(bundleId)") else { continue }
-                    if await UIApplication.shared.canOpenURL(url) {
-                        await UIApplication.shared.open(url)
-                        opened = true
-                        break
+            if LCUtils.storeNeedsManualJIT(forAltStore: isAltStore) {
+                onServerMessage?(LCUtils.altStoreManualJITHint)
+                if let url = URL(string: "altstore://"), await UIApplication.shared.canOpenURL(url) {
+                    await UIApplication.shared.open(url)
+                    opened = true
+                }
+            } else {
+                onServerMessage?("JIT acquisition will continue in \(storeName).")
+                if let bundleId = Bundle.main.bundleIdentifier {
+                    for scheme in LCUtils.storeEnableJITSchemes(forAltStore: false) {
+                        guard let url = URL(string: "\(scheme)://enable-jit?bundle-id=\(bundleId)") else { continue }
+                        if await UIApplication.shared.canOpenURL(url) {
+                            await UIApplication.shared.open(url)
+                            opened = true
+                            break
+                        }
                     }
                 }
             }
             if !opened {
-                onServerMessage?("\(storeName) is not installed, or this version does not handle enable-jit. Choose StikDebug or the built-in JIT instead.")
+                onServerMessage?("\(storeName) is not installed. Choose StikDebug or the built-in JIT instead.")
             }
         }
         return false

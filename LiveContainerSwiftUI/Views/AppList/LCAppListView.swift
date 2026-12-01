@@ -1117,15 +1117,27 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     // relaunched from scratch, so there is no pid to hand over here. Without
                     // this branch the code below would fall through to stikjit:// and quietly
                     // do nothing when StikDebug is not installed.
+                    if LCUtils.storeNeedsManualJIT(forAltStore: jitEnabler == .AltStore) {
+                        // AltStore only knows "open the app, then attach from AltServer", so
+                        // there is nothing to call. Jump to AltStore and hand the steps over.
+                        if let url = URL(string: "altstore://"), UIApplication.shared.canOpenURL(url) {
+                            UIApplication.shared.open(url)
+                            errorInfo = LCUtils.altStoreManualJITHint
+                        } else {
+                            errorInfo = "AltStore is not installed (or its scheme is blocked). Reinstall it, or switch to StikDebug / the built-in JIT."
+                        }
+                        errorShow = true
+                        return
+                    }
                     guard let bundleId = Bundle.main.bundleIdentifier else { return }
-                    for scheme in LCUtils.storeEnableJITSchemes(forAltStore: jitEnabler == .AltStore) {
+                    for scheme in LCUtils.storeEnableJITSchemes(forAltStore: false) {
                         if let url = URL(string: "\(scheme)://enable-jit?bundle-id=\(bundleId)"),
                            UIApplication.shared.canOpenURL(url) {
                             UIApplication.shared.open(url)
                             return
                         }
                     }
-                    errorInfo = "The store app cannot enable JIT here. Install AltStore/SideStore again, or switch to StikDebug or the built-in JIT."
+                    errorInfo = "SideStore cannot enable JIT for this launch. Make sure SideStore is installed and updated, or switch to StikDebug or the built-in JIT."
                     errorShow = true
                     return
                 }

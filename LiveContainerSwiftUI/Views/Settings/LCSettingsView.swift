@@ -187,6 +187,12 @@ struct LCSettingsView: View {
                     } label: {
                         Text("lc.settings.jitEnabler".loc)
                     }
+                    if JITEnabler == .AltStore {
+                        // AltStore exposes no enable-jit URL; the bit is flipped by AltServer.
+                        Text(LCUtils.altStoreManualJITHint)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     if JITEnabler == .BuiltIn {
                         NavigationLink {
                             LCBuiltInJITSetupView()
