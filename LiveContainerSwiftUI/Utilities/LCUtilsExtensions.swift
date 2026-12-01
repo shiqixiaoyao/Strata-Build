@@ -5,6 +5,7 @@
 //  Created by s s on 2026/3/20.
 //
 
+import Darwin
 import LocalAuthentication
 
 extension LCUtils {
@@ -521,6 +522,82 @@ extension LCUtils {
         
         Task {
             try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
+        }
+    }
+}
+
+/// Uninstall helpers.
+///
+/// Deleting a guest app means deleting its folder: the app list is rebuilt by
+/// scanning `Documents/Applications` (and the shared Applications folder) every
+/// launch, so there is no database record to drop. When the filesystem refuses
+/// the delete the entry would come back forever, which is what users reported as
+/// "this app cannot be uninstalled". These helpers retry once after repairing
+/// permissions, and when the folder still refuses to go away they record a
+/// tombstone so the list stops showing it while the leftover stays visible to the
+/// user instead of silently piling up.
+enum LCUninstallRepair {
+    static let tombstoneKey = "LCUninstallTombstones"
+
+    static func tombstones() -> Set<String> {
+        return Set(UserDefaults.standard.stringArray(forKey: tombstoneKey) ?? [])
+    }
+
+    static func addTombstone(_ folderName: String) {
+        guard !folderName.isEmpty else { return }
+        var set = tombstones()
+        set.insert(folderName)
+        UserDefaults.standard.set(Array(set), forKey: tombstoneKey)
+    }
+
+    /// Forget tombstones whose folder no longer exists, so a manual cleanup in the
+    /// Files app does not keep the entry buried forever.
+    static func pruneTombstones(presentFolders: Set<String>) {
+        let set = tombstones()
+        let kept = set.intersection(presentFolders)
+        if kept != set {
+            UserDefaults.standard.set(Array(kept), forKey: tombstoneKey)
+        }
+    }
+
+    /// Clear immutable / append-only flags and give the owner write permission back.
+    /// Bundles restored from a backup or carried over from another signing identity
+    /// can arrive read-only, which makes both the delete and any later metadata
+    /// write fail with EACCES.
+    static func makeWritable(_ path: String) {
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: path, isDirectory: &isDirectory) else { return }
+        let parent = (path as NSString).deletingLastPathComponent
+        chflags(parent, 0)
+        chmod(parent, mode_t(0o755))
+        chflags(path, 0)
+        chmod(path, mode_t(0o755))
+        guard isDirectory.boolValue, let enumerator = fm.enumerator(atPath: path) else { return }
+        for case let relative as String in enumerator {
+            let child = (path as NSString).appendingPathComponent(relative)
+            chflags(child, 0)
+            chmod(child, mode_t(0o755))
+        }
+    }
+
+    /// Removes a bundle, retrying once after a permission repair.
+    /// Returns true when the folder is gone afterwards.
+    static func removeBundle(atPath path: String, failure: inout String?) -> Bool {
+        do {
+            try FileManager.default.removeItem(atPath: path)
+            return true
+        } catch {
+            let firstMessage = error.localizedDescription
+            makeWritable(path)
+            do {
+                try FileManager.default.removeItem(atPath: path)
+                return true
+            } catch let secondError {
+                let message = secondError.localizedDescription
+                failure = message.isEmpty ? firstMessage : message
+                return false
+            }
         }
     }
 }

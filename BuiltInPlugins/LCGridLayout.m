@@ -8,6 +8,25 @@
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import <unistd.h>
+#import <sys/stat.h>
+
+// App folders that came back from a backup or another signing identity can be
+// read-only, which makes removal fail with EACCES. Strip the flags and hand the
+// owner write permission back before giving up.
+static void LGMakeWritable(NSString *path) {
+    if (path.length == 0) return;
+    const char *cPath = path.fileSystemRepresentation;
+    chmod(cPath, 0755);
+    chflags(cPath, 0);
+    BOOL isDirectory = NO;
+    if (![NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&isDirectory] || !isDirectory) return;
+    NSDirectoryEnumerator *enumerator = [NSFileManager.defaultManager enumeratorAtPath:path];
+    for (NSString *relative in enumerator) {
+        NSString *child = [path stringByAppendingPathComponent:relative];
+        chmod(child.fileSystemRepresentation, 0755);
+        chflags(child.fileSystemRepresentation, 0);
+    }
+}
 
 static NSString *const LGColumns = @"LCGridLayout.columns";
 static NSString *const LGNames = @"LCGridLayout.showNames";
@@ -138,12 +157,16 @@ static NSArray<LGEntry *> *LGReadApps(BOOL includeHidden) {
     NSMutableSet *seenPaths = [NSMutableSet new];
     NSMutableSet *ambiguousFolders = [NSMutableSet new];
     NSMutableSet *seenFolders = [NSMutableSet new];
+    // Folders the native list gave up on deleting are tombstoned there; mirror the
+    // same list so an unremovable app does not keep showing up in the grid.
+    NSSet *tombstones = [NSSet setWithArray:[[NSUserDefaults standardUserDefaults] arrayForKey:@"LCUninstallTombstones"] ?: @[]];
     for (NSUInteger rootIndex = 0; rootIndex < roots.count; rootIndex++) {
         NSURL *root = roots[rootIndex];
         BOOL shared = rootIndex > 0;
         for (NSURL *url in [fm contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil]) {
             if (![url.pathExtension isEqual:@"app"] || [seenPaths containsObject:url.URLByResolvingSymlinksInPath.path]) continue;
             [seenPaths addObject:url.URLByResolvingSymlinksInPath.path];
+            if ([tombstones containsObject:url.lastPathComponent]) continue;
             if ([seenFolders containsObject:url.lastPathComponent]) [ambiguousFolders addObject:url.lastPathComponent];
             [seenFolders addObject:url.lastPathComponent];
             NSURL *metaURL = [url URLByAppendingPathComponent:@"LCAppInfo.plist"];
@@ -955,10 +978,26 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
 }
 
 - (void)performUninstallEntry:(LGEntry *)entry deleteContainers:(NSArray<NSString *> *)containers {
+    NSFileManager *fm = NSFileManager.defaultManager;
     NSError *error = nil;
-    if (![[NSFileManager defaultManager] removeItemAtURL:entry.url error:&error]) {
-        [self showAlertTitle:@"卸载失败" message:[error localizedDescription] ?: @"无法删除应用包。"];
-        return;
+    BOOL removed = [fm removeItemAtURL:entry.url error:&error];
+    if (!removed) {
+        NSError *firstError = error;
+        LGMakeWritable(entry.url.path);
+        removed = [fm removeItemAtURL:entry.url error:&error];
+        if (!removed) {
+            // The folder is not ours to delete. Record it the same way the native
+            // list does so the tile stops coming back, and say where it lives.
+            NSMutableArray *stones = [[[NSUserDefaults standardUserDefaults] arrayForKey:@"LCUninstallTombstones"] mutableCopy];
+            if (!stones) stones = [NSMutableArray new];
+            [stones addObject:entry.folder];
+            [[NSUserDefaults standardUserDefaults] setObject:stones forKey:@"LCUninstallTombstones"];
+            [self refresh];
+            [self showAlertTitle:@"已从列表移除"
+                         message:[NSString stringWithFormat:@"删除失败（%@）。\n\n文件仍保留在：\n%@\n\n可在「文件」App → 我的 iPhone → LiveContainer 里手动删除。",
+                                  [(error ?: firstError) localizedDescription], entry.url.path]];
+            return;
+        }
     }
     if (containers.count) {
         NSURL *dataRoot = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject URLByAppendingPathComponent:@"Data/Application"];

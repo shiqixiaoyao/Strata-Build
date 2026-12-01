@@ -267,26 +267,48 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
             ) == true
         }
 
-        do {
-            guard let bundlePath = appInfo.bundlePath() else {
-                throw CocoaError(.fileNoSuchFile)
-            }
-
-            let fileManager = FileManager.default
-            try fileManager.removeItem(atPath: bundlePath)
-            delegate.removeApp(app: configuration.model)
-
-            if shouldRemoveAppFolders {
-                for container in containers {
-                    let dataUUID = container.folderName
-                    try fileManager.removeItem(at: LCPath.dataPath.appendingPathComponent(dataUUID))
-                    LCUtils.removeAppKeychain(dataUUID: dataUUID)
-                    DataManager.shared.model.appDataFolderNames.removeAll { $0 == dataUUID }
-                }
-            }
-        } catch {
-            showError(error.localizedDescription)
+        let fileManager = FileManager.default
+        guard let bundlePath = appInfo.bundlePath() else {
+            showError(CocoaError(.fileNoSuchFile).localizedDescription)
+            return
         }
+
+        var failureMessage: String?
+        let bundleRemoved = LCUninstallRepair.removeBundle(atPath: bundlePath, failure: &failureMessage)
+
+        // The data folders are independent of the bundle: even when the bundle is
+        // stuck, wiping the containers is what the user asked for.
+        if shouldRemoveAppFolders {
+            for container in containers {
+                let dataUUID = container.folderName
+                let containerURL = LCPath.dataPath.appendingPathComponent(dataUUID)
+                do {
+                    try fileManager.removeItem(at: containerURL)
+                } catch {
+                    if bundleRemoved { failureMessage = error.localizedDescription }
+                }
+                LCUtils.removeAppKeychain(dataUUID: dataUUID)
+                DataManager.shared.model.appDataFolderNames.removeAll { $0 == dataUUID }
+            }
+        }
+
+        delegate.removeApp(app: configuration.model)
+
+        if bundleRemoved {
+            return
+        }
+
+        // The folder survived, so a restart would list this app again. Bury it in
+        // the scan so the entry stops coming back, and tell the user where the
+        // leftover is instead of leaving an alert that explains nothing.
+        let folderName = appInfo.relativeBundlePath ?? (bundlePath as NSString).lastPathComponent
+        LCUninstallRepair.addTombstone(folderName)
+        var detail = failureMessage ?? ""
+        if detail.isEmpty {
+            detail = Bundle.main.localizedString(forKey: "Error", value: "Error", table: nil)
+        }
+        showError(String(format: "未能删除 %@（%@）。\n\n已先把这一项从列表移除，文件仍保留在原处：\n%@\n\n可以稍后在「文件」App → 我的 iPhone → LiveContainer 手动删除该目录。",
+                         folderName, detail, bundlePath))
     }
 
 
