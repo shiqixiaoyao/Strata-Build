@@ -298,7 +298,7 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     if (!LCSharedUtils.certificatePassword && !isSideStore) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
-            return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate from SideStore\" / \"Import Certificate\"";
+            return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate\" (SideStore and AltStore can both hand it over)";
         }
 #endif
         if (checkJITEnabled()) init_bypassDyldLibValidation();
@@ -776,7 +776,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
             // still hold a real debugger session from the built-in helper, so the JITLess
             // requirement only applies when nothing is going to attach.
             if (!builtInJITRequested && !checkJITEnabled()) {
-                return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate from SideStore\" / \"Import Certificate\"";
+                return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate\" (SideStore and AltStore can both hand it over)";
             }
         }
 #endif

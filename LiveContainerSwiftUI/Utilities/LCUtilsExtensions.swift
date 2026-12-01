@@ -169,6 +169,18 @@ extension LCUtils {
         }
     }
     
+    /// URL schemes that make a store grant JIT to the asking process, in preference order.
+    /// SideStore has always answered on sidestore://, while AltStore renamed its scheme in
+    /// 2.x (altstore-classic) and keeps the old one only for older builds.
+    public static func storeEnableJITSchemes(forAltStore isAltStore: Bool) -> [String] {
+        return isAltStore ? ["altstore-classic", "altstore"] : ["sidestore"]
+    }
+    
+    /// Same list, used when the store has to hand over a signing certificate.
+    public static func storeCertificateSchemes(forAltStore isAltStore: Bool) -> [String] {
+        return isAltStore ? ["altstore-classic", "altstore"] : ["sidestore"]
+    }
+    
     public static func removeAppKeychain(dataUUID label: String) {
         [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassCertificate, kSecClassKey, kSecClassIdentity].forEach {
           let status = SecItemDelete([
@@ -414,10 +426,26 @@ extension LCUtils {
                 onServerMessage?("JIT acquisition will continue in StikDebug.")
             }
             await UIApplication.shared.open(launchURL)
-        } else if jitEnabler == .SideStore {
-            onServerMessage?("JIT acquisition will continue in SideStore.")
-            let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)")!
-            await UIApplication.shared.open(launchURL)
+        } else if jitEnabler == .SideStore || jitEnabler == .AltStore {
+            // Both stores enable JIT on the process that asks for it. SideStore has kept
+            // the same scheme forever, while AltStore renamed its own scheme in 2.x, so
+            // probe what is actually installed instead of assuming one of them.
+            let storeName = jitEnabler == .AltStore ? "AltStore" : "SideStore"
+            onServerMessage?("JIT acquisition will continue in \(storeName).")
+            var opened = false
+            if let bundleId = Bundle.main.bundleIdentifier {
+                for scheme in LCUtils.storeEnableJITSchemes(forAltStore: jitEnabler == .AltStore) {
+                    guard let url = URL(string: "\(scheme)://enable-jit?bundle-id=\(bundleId)") else { continue }
+                    if await UIApplication.shared.canOpenURL(url) {
+                        await UIApplication.shared.open(url)
+                        opened = true
+                        break
+                    }
+                }
+            }
+            if !opened {
+                onServerMessage?("\(storeName) is not installed, or this version does not handle enable-jit. Choose StikDebug or the built-in JIT instead.")
+            }
         }
         return false
     }

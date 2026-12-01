@@ -1112,6 +1112,24 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     return
                 }
                 
+                if jitEnabler == .SideStore || jitEnabler == .AltStore {
+                    // The store flips get-task-allow on our own process, then the guest is
+                    // relaunched from scratch, so there is no pid to hand over here. Without
+                    // this branch the code below would fall through to stikjit:// and quietly
+                    // do nothing when StikDebug is not installed.
+                    guard let bundleId = Bundle.main.bundleIdentifier else { return }
+                    for scheme in LCUtils.storeEnableJITSchemes(forAltStore: jitEnabler == .AltStore) {
+                        if let url = URL(string: "\(scheme)://enable-jit?bundle-id=\(bundleId)"),
+                           UIApplication.shared.canOpenURL(url) {
+                            UIApplication.shared.open(url)
+                            return
+                        }
+                    }
+                    errorInfo = "The store app cannot enable JIT here. Install AltStore/SideStore again, or switch to StikDebug or the built-in JIT."
+                    errorShow = true
+                    return
+                }
+                
                 let encoded = encodedData.map { "&script-data=\($0)" } ?? ""
                 if let url = URL(string: "stikjit://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)&pid=\(pid)\(encoded)") {
                     if jitEnabler == .StikJITLC {

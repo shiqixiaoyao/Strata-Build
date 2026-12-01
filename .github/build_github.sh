@@ -95,6 +95,7 @@ write_appex_entitlements() {
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.com.SideStore.SideStore</string>
+		<string>group.com.rileytestut.AltStore</string>
 	</array>
 	<key>get-task-allow</key>
 	<true/>
