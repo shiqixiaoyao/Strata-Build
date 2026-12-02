@@ -28,6 +28,341 @@ static void LGMakeWritable(NSString *path) {
     }
 }
 
+// --- IPA export --------------------------------------------------------------
+// A guest is already an unpacked .app bundle, so exporting an IPA is just packing
+// Payload/<name>.app back into a zip. Foundation has no zip writer and the host
+// does not export libarchive symbols to plugins, so the container is built here.
+// Every file is deflated into a temp file first: that keeps the local header
+// honest (sizes and CRC known before the record is written, no data descriptor)
+// and keeps memory flat, which matters for multi-gigabyte games. Entries that do
+// not shrink are stored instead of deflated.
+#import <zlib.h>
+
+static void LGPut16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v & 0xFF); p[1] = (uint8_t)((v >> 8) & 0xFF); }
+static void LGPut32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v & 0xFF);
+    p[1] = (uint8_t)((v >> 8) & 0xFF);
+    p[2] = (uint8_t)((v >> 16) & 0xFF);
+    p[3] = (uint8_t)((v >> 24) & 0xFF);
+}
+
+static uint32_t LGZipCRC32(const uint8_t *bytes, size_t length, uint32_t crc) {
+    static uint32_t table[256];
+    static BOOL built = NO;
+    if (!built) {
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            table[i] = c;
+        }
+        built = YES;
+    }
+    crc = ~crc;
+    for (size_t i = 0; i < length; i++) crc = table[(crc ^ bytes[i]) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+static void LGZipDOSStamp(NSDate *date, uint16_t *outTime, uint16_t *outDate) {
+    NSCalendar *cal = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    NSDateComponents *c = [cal components:(NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay |
+                                           NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond)
+                                  fromDate:date ?: NSDate.date];
+    NSInteger year = MAX(1980, c.year);
+    *outTime = (uint16_t)((c.hour << 11) | (c.minute << 5) | (c.second / 2));
+    *outDate = (uint16_t)(((year - 1980) << 9) | (c.month << 5) | c.day);
+}
+
+static BOOL LGCopyStream(NSFileHandle *from, NSFileHandle *to) {
+    if (!from || !to) return NO;
+    while (YES) {
+        @autoreleasepool {
+            NSData *chunk = [from readDataOfLength:1048576];
+            if (chunk.length == 0) break;
+            [to writeData:chunk];
+        }
+    }
+    return YES;
+}
+
+// Raw-deflate one file into dst; reports the CRC and the uncompressed size so the
+// caller can decide between deflated and stored.
+static BOOL LGZipDeflate(NSFileHandle *src, NSFileHandle *dst, uint32_t *crcOut,
+                         unsigned long long *sizeOut, unsigned long long *compOut) {
+    z_stream zs;
+    memset(&zs, 0, sizeof(zs));
+    if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK) return NO;
+
+    const size_t chunk = 262144;
+    uint8_t *out = malloc(chunk);
+    if (!out) { deflateEnd(&zs); return NO; }
+
+    uint32_t crc = 0;
+    unsigned long long size = 0, comp = 0;
+    BOOL ok = YES;
+
+    while (ok) {
+        @autoreleasepool {
+            NSData *data = [src readDataOfLength:chunk];
+            if (data.length == 0) break;
+            crc = LGZipCRC32(data.bytes, data.length, crc);
+            size += data.length;
+            zs.next_in = (Bytef *)data.bytes;
+            zs.avail_in = (uInt)data.length;
+            while (zs.avail_in > 0) {
+                zs.next_out = out;
+                zs.avail_out = (uInt)chunk;
+                int rc = deflate(&zs, Z_NO_FLUSH);
+                if (rc != Z_OK && rc != Z_STREAM_END) { ok = NO; break; }
+                size_t have = chunk - zs.avail_out;
+                if (have) {
+                    [dst writeData:[NSData dataWithBytes:out length:have]];
+                    comp += have;
+                }
+            }
+        }
+    }
+
+    if (ok) {
+        int rc = Z_OK;
+        while (rc != Z_STREAM_END) {
+            zs.next_out = out;
+            zs.avail_out = (uInt)chunk;
+            rc = deflate(&zs, Z_FINISH);
+            if (rc != Z_OK && rc != Z_STREAM_END) { ok = NO; break; }
+            size_t have = chunk - zs.avail_out;
+            if (have) {
+                [dst writeData:[NSData dataWithBytes:out length:have]];
+                comp += have;
+            }
+        }
+    }
+
+    deflateEnd(&zs);
+    free(out);
+    if (!ok) return NO;
+    if (crcOut) *crcOut = crc;
+    if (sizeOut) *sizeOut = size;
+    if (compOut) *compOut = comp;
+    return YES;
+}
+
+@interface LGIPAWriter : NSObject
++ (BOOL)writeBundle:(NSURL *)bundle toIPAPath:(NSString *)ipaPath error:(NSString *__autoreleasing *)error;
+@end
+
+@implementation LGIPAWriter
++ (BOOL)writeBundle:(NSURL *)bundle toIPAPath:(NSString *)ipaPath error:(NSString *__autoreleasing *)error {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    BOOL isDir = NO;
+    if (bundle.path.length == 0 || ![fm fileExistsAtPath:bundle.path isDirectory:&isDir] || !isDir) {
+        if (error) *error = @"应用目录不存在或不可读。";
+        return NO;
+    }
+
+    NSString *appName = bundle.lastPathComponent;
+    if (appName.length == 0) appName = @"App";
+    if (![appName.pathExtension.lowercaseString isEqualToString:@"app"]) {
+        appName = [appName stringByAppendingPathExtension:@"app"];
+    }
+    NSString *payloadRoot = [@"Payload" stringByAppendingPathComponent:appName];
+
+    // Collect first: the total tells us whether the export can fit at all, and
+    // zip32 cannot describe anything past 4 GB.
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
+    unsigned long long total = 0;
+    NSDirectoryEnumerator<NSString *> *walker = [fm enumeratorAtPath:bundle.path];
+    for (NSString *rel in walker) {
+        NSDictionary *attrs = walker.fileAttributes;
+        NSString *type = attrs[NSFileType];
+        BOOL dir = [type isEqualToString:NSFileTypeDirectory];
+        // Symlinks inside an iOS .app are rare and re-creating them correctly is
+        // not worth the risk of shipping a broken bundle.
+        if (!dir && ![type isEqualToString:NSFileTypeRegular]) continue;
+        NSString *full = [bundle.path stringByAppendingPathComponent:rel];
+        NSString *name = [payloadRoot stringByAppendingPathComponent:rel];
+        if (dir) name = [name stringByAppendingString:@"/"];
+        unsigned long long size = dir ? 0 : [attrs[NSFileSize] unsignedLongLongValue];
+        if (size > 0xFFFFFFF0ULL) {
+            if (error) *error = @"单个文件超过 4 GB，标准 IPA（zip32）装不下。";
+            return NO;
+        }
+        total += size;
+        [items addObject:@{ @"path": full, @"name": name, @"dir": @(dir),
+                            @"date": (attrs[NSFileModificationDate] ?: NSDate.date) }];
+    }
+    if (items.count == 0) {
+        if (error) *error = @"应用目录是空的，没有可以打包的内容。";
+        return NO;
+    }
+    // The root folders are not part of the enumeration, and some installers only
+    // accept an IPA whose Payload/ and Payload/<name>.app/ entries exist.
+    [items insertObject:@{ @"path": bundle.path, @"name": [payloadRoot stringByAppendingString:@"/"],
+                           @"dir": @YES, @"date": NSDate.date } atIndex:0];
+    [items insertObject:@{ @"path": bundle.path, @"name": @"Payload/",
+                           @"dir": @YES, @"date": NSDate.date } atIndex:0];
+    if (total > 0xF0000000ULL || items.count > 60000) {
+        if (error) *error = @"内容超过 4 GB 或文件数过多，标准 IPA 无法打包。";
+        return NO;
+    }
+
+    // Free space: the IPA plus the per-entry temp file, with a small margin.
+    NSURL *volume = [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
+    NSDictionary *volumeValues = [volume resourceValuesForKeys:@[NSURLVolumeAvailableCapacityForImportantUsageKey] error:nil];
+    NSNumber *freeBytes = volumeValues[NSURLVolumeAvailableCapacityForImportantUsageKey];
+    if (freeBytes && freeBytes.unsignedLongLongValue < total + (64ULL * 1024 * 1024)) {
+        if (error) *error = @"存储空间不足：导出需要和 App 本身差不多大小的空余空间。";
+        return NO;
+    }
+
+    NSString *workDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"LGIPAExport"];
+    [fm createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *tempDeflate = [workDir stringByAppendingPathComponent:@"entry.tmp"];
+    [fm removeItemAtPath:ipaPath error:nil];
+    if (![fm createFileAtPath:ipaPath contents:nil attributes:nil]) {
+        if (error) *error = @"无法在临时目录创建 IPA 文件。";
+        return NO;
+    }
+    NSFileHandle *zip = [NSFileHandle fileHandleForWritingAtPath:ipaPath];
+    if (!zip) {
+        if (error) *error = @"无法写入 IPA 文件。";
+        return NO;
+    }
+
+    BOOL ok = YES;
+    NSString *failure = nil;
+    NSMutableArray<NSDictionary *> *central = [NSMutableArray array];
+
+    for (NSDictionary *item in items) {
+        @autoreleasepool {
+            if (!ok) break;
+            NSString *name = item[@"name"];
+            BOOL dir = [item[@"dir"] boolValue];
+            NSData *nameData = [name dataUsingEncoding:NSUTF8StringEncoding];
+            if (nameData.length == 0 || nameData.length > 0xFFFE) {
+                ok = NO;
+                failure = @"文件名过长或包含无法编码的字符。";
+                break;
+            }
+            uint16_t dostime = 0, dosdate = 0;
+            LGZipDOSStamp(item[@"date"], &dostime, &dosdate);
+
+            uint16_t method = 0;
+            uint32_t crc = 0;
+            unsigned long long size = 0, comp = 0;
+            NSString *dataSource = nil;   // nil means "write nothing" (directories)
+
+            if (!dir) {
+                NSFileHandle *src = [NSFileHandle fileHandleForReadingAtPath:item[@"path"]];
+                if (!src) {
+                    ok = NO;
+                    failure = [NSString stringWithFormat:@"读取失败：%@", item[@"path"]];
+                    break;
+                }
+                [fm removeItemAtPath:tempDeflate error:nil];
+                [fm createFileAtPath:tempDeflate contents:nil attributes:nil];
+                NSFileHandle *dst = [NSFileHandle fileHandleForWritingAtPath:tempDeflate];
+                BOOL deflated = dst && LGZipDeflate(src, dst, &crc, &size, &comp);
+                [src closeFile];
+                [dst closeFile];
+                if (!deflated) {
+                    ok = NO;
+                    failure = [NSString stringWithFormat:@"压缩失败：%@", item[@"path"]];
+                    break;
+                }
+                if (comp > 0 && comp < size) {
+                    method = 8;
+                    dataSource = tempDeflate;
+                } else {
+                    // Already-compressed payloads (video, assets) grow under deflate.
+                    method = 0;
+                    comp = size;
+                    dataSource = item[@"path"];
+                }
+            }
+
+            unsigned long long offset = zip.offsetInFile;
+            uint8_t header[30];
+            LGPut32(header + 0, 0x04034b50);
+            LGPut16(header + 4, 20);
+            LGPut16(header + 6, 0x0800);      // names are UTF-8
+            LGPut16(header + 8, method);
+            LGPut16(header + 10, dostime);
+            LGPut16(header + 12, dosdate);
+            LGPut32(header + 14, crc);
+            LGPut32(header + 18, (uint32_t)comp);
+            LGPut32(header + 22, (uint32_t)size);
+            LGPut16(header + 26, (uint16_t)nameData.length);
+            LGPut16(header + 28, 0);
+            [zip writeData:[NSData dataWithBytes:header length:30]];
+            [zip writeData:nameData];
+
+            if (dataSource) {
+                NSFileHandle *from = [NSFileHandle fileHandleForReadingAtPath:dataSource];
+                if (!LGCopyStream(from, zip)) {
+                    [from closeFile];
+                    ok = NO;
+                    failure = [NSString stringWithFormat:@"写入失败：%@", name];
+                    break;
+                }
+                [from closeFile];
+            }
+
+            [central addObject:@{ @"name": nameData, @"method": @(method), @"crc": @(crc),
+                                  @"comp": @(comp), @"size": @(size), @"offset": @(offset),
+                                  @"time": @(dostime), @"date": @(dosdate), @"dir": @(dir) }];
+        }
+    }
+
+    if (ok) {
+        unsigned long long cdOffset = zip.offsetInFile;
+        for (NSDictionary *rec in central) {
+            NSData *nameData = rec[@"name"];
+            uint8_t h[46];
+            LGPut32(h + 0, 0x02014b50);
+            LGPut16(h + 4, 20);
+            LGPut16(h + 6, 20);
+            LGPut16(h + 8, 0x0800);
+            LGPut16(h + 10, [rec[@"method"] unsignedShortValue]);
+            LGPut16(h + 12, [rec[@"time"] unsignedShortValue]);
+            LGPut16(h + 14, [rec[@"date"] unsignedShortValue]);
+            LGPut32(h + 16, [rec[@"crc"] unsignedIntValue]);
+            LGPut32(h + 20, (uint32_t)[rec[@"comp"] unsignedLongLongValue]);
+            LGPut32(h + 24, (uint32_t)[rec[@"size"] unsignedLongLongValue]);
+            LGPut16(h + 28, (uint16_t)nameData.length);
+            LGPut16(h + 30, 0);
+            LGPut16(h + 32, 0);
+            LGPut16(h + 34, 0);
+            LGPut16(h + 36, 0);
+            LGPut32(h + 38, [rec[@"dir"] boolValue] ? 0x41ED0010 : 0x81A40000);
+            LGPut32(h + 42, (uint32_t)[rec[@"offset"] unsignedLongLongValue]);
+            [zip writeData:[NSData dataWithBytes:h length:46]];
+            [zip writeData:nameData];
+        }
+        unsigned long long cdSize = zip.offsetInFile - cdOffset;
+        uint8_t eocd[22];
+        LGPut32(eocd + 0, 0x06054b50);
+        LGPut16(eocd + 4, 0);
+        LGPut16(eocd + 6, 0);
+        LGPut16(eocd + 8, (uint16_t)central.count);
+        LGPut16(eocd + 10, (uint16_t)central.count);
+        LGPut32(eocd + 12, (uint32_t)cdSize);
+        LGPut32(eocd + 16, (uint32_t)cdOffset);
+        LGPut16(eocd + 20, 0);
+        [zip writeData:[NSData dataWithBytes:eocd length:22]];
+    }
+
+    [zip closeFile];
+    [fm removeItemAtPath:tempDeflate error:nil];
+
+    if (!ok) {
+        [fm removeItemAtPath:ipaPath error:nil];
+        if (error) *error = failure ?: @"打包失败。";
+        return NO;
+    }
+    return YES;
+}
+@end
+
 static NSString *const LGColumns = @"LCGridLayout.columns";
 static NSString *const LGNames = @"LCGridLayout.showNames";
 static NSString *const LGNative = @"LCGridLayout.nativeList";
@@ -940,9 +1275,59 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
     [self refresh];
 }
 
+// Packs the guest's .app back into Payload/<name>.app inside a zip and offers it
+// through the share sheet, so an already-installed app can leave the device as an
+// IPA again (its binary is the decrypted one LiveContainer is running).
+- (void)exportIPAForEntry:(LGEntry *)entry cell:(UICollectionViewCell *)cell {
+    NSString *safeName = [entry.name stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
+    if (safeName.length == 0) safeName = entry.bundleId.length ? entry.bundleId : @"App";
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"LGIPAExport"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *ipaPath = [dir stringByAppendingPathComponent:[safeName stringByAppendingPathExtension:@"ipa"]];
+
+    UIAlertController *progress = [UIAlertController alertControllerWithTitle:@"正在打包 IPA"
+        message:[NSString stringWithFormat:@"%@\n\n大文件需要一点时间，请保持在这个页面。", entry.name]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [self presentAlert:progress retries:3];
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *failure = nil;
+        BOOL ok = [LGIPAWriter writeBundle:entry.url toIPAPath:ipaPath error:&failure];
+        unsigned long long bytes = 0;
+        if (ok) {
+            NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:ipaPath error:nil];
+            bytes = [attrs[NSFileSize] unsignedLongLongValue];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [progress dismissViewControllerAnimated:YES completion:^{
+                if (!ok) {
+                    [weakSelf showAlertTitle:@"导出失败" message:failure ?: @"未知错误。"];
+                    return;
+                }
+                [weakSelf shareExportedIPA:ipaPath bytes:bytes cell:cell];
+            }];
+        });
+    });
+}
+
+- (void)shareExportedIPA:(NSString *)path bytes:(unsigned long long)bytes cell:(UICollectionViewCell *)cell {
+    NSURL *url = [NSURL fileURLWithPath:path];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+        [self showAlertTitle:@"导出失败" message:@"打包完成后找不到文件，请重试。"];
+        return;
+    }
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    if (share.popoverPresentationController && self.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+        share.popoverPresentationController.sourceView = cell ?: self.collection;
+        share.popoverPresentationController.sourceRect = cell ? cell.bounds : self.collection.bounds;
+    }
+    [self presentAlert:share retries:3];
+    LGLog([NSString stringWithFormat:@"Exported an IPA (%llu bytes)", bytes]);
+}
+
 // Same entries the native banner menu offers, so long-pressing here is not a downgrade.
-- (void)showActionsForEntry:(LGEntry *)entry cell:(UICollectionViewCell *)cell {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:entry.name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+- (void)showActionsForEntry:(LGEntry *)entry cell:(UICollectionViewCell *)cell {    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:entry.name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
 
     [sheet addAction:[UIAlertAction actionWithTitle:@"打开应用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -957,6 +1342,10 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
 
     [sheet addAction:[UIAlertAction actionWithTitle:@"复制启动链接" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [weakSelf copyLaunchURLForEntry:entry];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导出 IPA" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf exportIPAForEntry:entry cell:cell];
     }]];
 
     [sheet addAction:[UIAlertAction actionWithTitle:(entry.locked ? @"解除锁定" : @"锁定应用") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -986,7 +1375,8 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
     [self presentAlert:sheet retries:3];
 }
 
-- (void)presentAlert:(UIAlertController *)alert retries:(NSInteger)retries {
+// Accepts any controller so the same retry ladder can carry a share sheet.
+- (void)presentAlert:(UIViewController *)alert retries:(NSInteger)retries {
     if (self.presentedViewController) {
         if (retries <= 0) return;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{

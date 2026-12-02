@@ -19,6 +19,7 @@ if [ -f "BuiltInPlugins/LCGridLayout.m" ]; then
       -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
       -framework UIKit -framework Foundation -framework CoreGraphics \
       -framework PhotosUI -framework LocalAuthentication -framework QuartzCore \
+      -lz \
       -o BuiltInPlugins/LCGridLayout.dylib \
       BuiltInPlugins/LCGridLayout.m; then
     echo "LCGridLayout build failed; refusing to ship an IPA without the plugin"
