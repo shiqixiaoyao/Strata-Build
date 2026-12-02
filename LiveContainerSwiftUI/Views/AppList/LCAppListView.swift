@@ -878,8 +878,21 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     )
                     installUrl = resolvedURL
                     didStartAccessing = resolvedURL.startAccessingSecurityScopedResource()
+                    if !fm.fileExists(atPath: resolvedURL.path) {
+                        if didStartAccessing {
+                            resolvedURL.stopAccessingSecurityScopedResource()
+                        }
+                        LCUtils.clearLaunchExtensionFileBookmark()
+                        errorInfo = "分享出来的 IPA「\(resolvedURL.lastPathComponent)」已经被系统清理了。失效书签已清掉，请重新导入：在 LC 里点右上角 + 选这个 IPA，或回到「文件」App 用「共享 → LiveContainer」。"
+                        errorShow = true
+                        return
+                    }
                 } catch {
-                    errorInfo =  "Failed to resolve shared IPA bookmark: \(error.localizedDescription)"
+                    // The bookmark lingers forever once written, so a temp IPA that has been
+                    // cleaned up turns into a permanent "file does not exist" wall. Clear it and
+                    // point at the two import routes that do work.
+                    LCUtils.clearLaunchExtensionFileBookmark()
+                    errorInfo = "这次导入用的临时 IPA 已经不在了（\(error.localizedDescription)）。\n上一次分享留下的失效书签已清掉，请重新导入：在 LC 里点右上角 + 选这个 IPA，或回到「文件」App 长按 IPA → 共享 → LiveContainer。"
                     errorShow = true
                     return
                 }

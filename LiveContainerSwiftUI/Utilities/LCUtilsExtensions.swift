@@ -194,6 +194,14 @@ extension LCUtils {
         return isAltStore
     }
     
+    /// "LCLaunchExtensionFileBookmark" is one-shot state: ShareExtension and the multi-LC packer
+    /// write it, but nothing ever removes it. Once the temporary IPA behind it is gone, every
+    /// later "open this IPA with LiveContainer" dies on that dead entry with
+    /// NSFileReadNoSuchFileError ("file does not exist"), so drop it whenever it stops resolving.
+    public static func clearLaunchExtensionFileBookmark() {
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCLaunchExtensionFileBookmark")
+    }
+    
     public static func removeAppKeychain(dataUUID label: String) {
         [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassCertificate, kSecClassKey, kSecClassIdentity].forEach {
           let status = SecItemDelete([
