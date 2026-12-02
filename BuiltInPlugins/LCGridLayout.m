@@ -33,6 +33,15 @@ static NSString *const LGNames = @"LCGridLayout.showNames";
 static NSString *const LGNative = @"LCGridLayout.nativeList";
 static NSString *const LGCompactTop = @"LCGridLayout.compactTop";
 static NSString *const LGOrder = @"LCGridLayout.order";
+static NSString *const LGGlass = @"LCGridLayout.glass";
+
+// Default is on: the tile is drawn as a translucent glass slab with a frosted
+// capsule under the name, and the wallpaper reads through both.
+static BOOL LGGlassEnabled(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:LGGlass] == nil) return YES;
+    return [defaults boolForKey:LGGlass];
+}
 static CFTimeInterval LGStartTime;
 
 static id LGGet(id object, NSString *selector) {
@@ -253,8 +262,13 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
 @property(nonatomic, strong) UIImageView *icon;
 @property(nonatomic, strong) UILabel *label;
 @property(nonatomic, strong) UIImageView *lock;
+@property(nonatomic, strong) UIView *shadow;
+@property(nonatomic, strong) UIVisualEffectView *glass;
+@property(nonatomic, strong) UIVisualEffectView *nameGlass;
+@property(nonatomic, strong) CAGradientLayer *sheen;
 @property(nonatomic) BOOL showName;
 @property(nonatomic) BOOL locked;
+@property(nonatomic) BOOL glassStyle;
 @end
 @implementation LGCell
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -275,8 +289,44 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
         _lock.layer.cornerRadius = 9;
         _lock.clipsToBounds = YES;
         _lock.hidden = YES;
+
+        // Clear-glass tile: a blurred squircle sits behind the icon, the icon is
+        // drawn slightly transparent so the wallpaper reads through it, and a thin
+        // white border plus a diagonal sheen stop it from looking like a flat sticker.
+        _shadow = [UIView new];
+        _shadow.backgroundColor = UIColor.clearColor;
+        _shadow.userInteractionEnabled = NO;
+        _shadow.hidden = YES;
+        _shadow.layer.shadowColor = UIColor.blackColor.CGColor;
+        _shadow.layer.shadowOpacity = 0.30;
+        _shadow.layer.shadowRadius = 7;
+        _shadow.layer.shadowOffset = CGSizeMake(0, 3);
+
+        _glass = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]];
+        _glass.userInteractionEnabled = NO;
+        _glass.clipsToBounds = YES;
+        _glass.hidden = YES;
+
+        _sheen = [CAGradientLayer layer];
+        _sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.30].CGColor,
+                          (id)[UIColor colorWithWhite:1 alpha:0.02].CGColor,
+                          (id)[UIColor colorWithWhite:1 alpha:0.14].CGColor];
+        _sheen.locations = @[@0.0, @0.52, @1.0];
+        _sheen.startPoint = CGPointMake(0, 0);
+        _sheen.endPoint = CGPointMake(1, 1);
+        _sheen.hidden = YES;
+        [_icon.layer addSublayer:_sheen];
+
+        _nameGlass = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]];
+        _nameGlass.userInteractionEnabled = NO;
+        _nameGlass.clipsToBounds = YES;
+        _nameGlass.hidden = YES;
+
+        [self.contentView addSubview:_shadow];
+        [self.contentView addSubview:_glass];
         [self.contentView addSubview:_icon];
         [self.contentView addSubview:_lock];
+        [self.contentView addSubview:_nameGlass];
         [self.contentView addSubview:_label];
         self.backgroundColor = UIColor.clearColor;
         self.contentView.backgroundColor = UIColor.clearColor;
@@ -289,14 +339,51 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
     _locked = locked;
     self.lock.hidden = !locked;
 }
+- (void)setGlassStyle:(BOOL)glassStyle {
+    _glassStyle = glassStyle;
+    self.shadow.hidden = !glassStyle;
+    self.glass.hidden = !glassStyle;
+    self.sheen.hidden = !glassStyle;
+    // 0.72 keeps the artwork readable while the blurred wallpaper shows through,
+    // which is what separates a glass tile from a solid icon.
+    self.icon.alpha = glassStyle ? 0.72 : 1.0;
+    self.icon.layer.borderWidth = glassStyle ? 0.7 : 0.0;
+    self.icon.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.34].CGColor;
+    [self setNeedsLayout];
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat size = MIN(60, MAX(44, self.bounds.size.width - 12));
-    _icon.frame = CGRectMake((self.bounds.size.width-size)/2, 6, size, size);
-    _icon.layer.cornerRadius = size * 0.2237;
+    CGFloat radius = size * 0.2237;
+    CGRect iconFrame = CGRectMake((self.bounds.size.width-size)/2, 6, size, size);
+    _icon.frame = iconFrame;
+    _icon.layer.cornerRadius = radius;
+
+    _shadow.frame = iconFrame;
+    _shadow.layer.cornerRadius = radius;
+    _shadow.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size, size) cornerRadius:radius].CGPath;
+
+    _glass.frame = iconFrame;
+    _glass.layer.cornerRadius = radius;
+
+    _sheen.frame = CGRectMake(0, 0, size, size);
+
     _lock.frame = CGRectMake(CGRectGetMaxX(_icon.frame)-19, CGRectGetMaxY(_icon.frame)-19, 18, 18);
     _label.frame = CGRectMake(1, size+11, self.bounds.size.width-2, 18);
+
+    // Match the capsule to the truncated text, otherwise it reads as a solid bar
+    // instead of a label sitting on glass.
+    CGFloat maxTextWidth = MAX(0, self.bounds.size.width - 4);
+    CGSize textSize = [_label sizeThatFits:CGSizeMake(maxTextWidth, 18)];
+    CGFloat capHeight = 17;
+    CGFloat capWidth = MIN(maxTextWidth, ceil(textSize.width) + 14);
+    _nameGlass.frame = CGRectMake(round((self.bounds.size.width - capWidth) / 2),
+                                  round(CGRectGetMidY(_label.frame) - capHeight / 2),
+                                  capWidth, capHeight);
+    _nameGlass.layer.cornerRadius = capHeight / 2;
+
     _label.hidden = !self.showName;
+    _nameGlass.hidden = !self.showName || !self.glassStyle;
 }
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
@@ -540,6 +627,7 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
     cell.locked = entry.locked;
     cell.accessibilityLabel = entry.name;
     cell.showName = [NSUserDefaults.standardUserDefaults boolForKey:LGNames];
+    cell.glassStyle = LGGlassEnabled();
     NSString *key = [self iconKeyForEntry:entry];
     UIImage *icon = [self.icons objectForKey:key];
     if (icon) {
@@ -1106,6 +1194,11 @@ static void LGCollectSearchFields(UIView *view, UIView *skip, NSMutableArray<NSV
     [sheet addAction:[UIAlertAction actionWithTitle:names ? @"隐藏应用名称" : @"显示应用名称" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [NSUserDefaults.standardUserDefaults setBool:!names forKey:LGNames];
         [self.collection.collectionViewLayout invalidateLayout];
+        [self.collection reloadData];
+    }]];
+    BOOL glass = LGGlassEnabled();
+    [sheet addAction:[UIAlertAction actionWithTitle:(glass ? @"图标与名称：透明玻璃（点此改回纯色）" : @"图标与名称：纯色（点此改为透明玻璃）") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [NSUserDefaults.standardUserDefaults setBool:!glass forKey:LGGlass];
         [self.collection reloadData];
     }]];
     if ([NSFileManager.defaultManager fileExistsAtPath:LGLogPath()]) {
