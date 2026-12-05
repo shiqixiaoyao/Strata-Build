@@ -4,12 +4,11 @@
 @import UniformTypeIdentifiers;
 @import Security;
 #import <IOKit/IOKitLib.h>
-#import <os/proc.h>
 
 #import "LCUtils.h"
 #import "../../LiveContainer/LCSharedUtils.h"
 #import "LCAppInfo.h"
-#import "../../MultitaskSupport/DecoratedAppSceneViewController.h"
+#import "../MultitaskSupport/DecoratedAppSceneViewController.h"
 #import "../../ZSign/zsigner.h"
 #import "LiveContainerSwiftUI-Swift.h"
 
@@ -21,67 +20,7 @@
 }
 @end
 
-@interface NSExtension (LCBuiltInJIT)
-- (void)_kill:(int)reason;
-@end
-
-extern void *SecTaskCreateFromSelf(CFAllocatorRef allocator);
-extern CFTypeRef SecTaskCopyValueForEntitlement(void *task, CFStringRef key, CFErrorRef *error);
-
 @implementation LCUtils
-
-+ (BOOL)strataCanDebug {
-    void *task = SecTaskCreateFromSelf(NULL);
-    if (!task) return NO;
-    CFTypeRef value = SecTaskCopyValueForEntitlement(task, CFSTR("get-task-allow"), NULL);
-    BOOL allowed = value && CFEqual(value, kCFBooleanTrue);
-    if (value) CFRelease(value);
-    CFRelease(task);
-    return allowed;
-}
-
-+ (NSObject *)strataStartJITHelper:(NSDictionary *)payload error:(NSError **)error {
-    NSExtension *ext = [NSExtension extensionWithIdentifier:[NSBundle.mainBundle.bundleIdentifier stringByAppendingString:@".JITHelper"] error:error];
-    if (!ext) return nil;
-    NSExtensionItem *item = [NSExtensionItem new];
-    item.userInfo = payload;
-    [ext beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *request) {}];
-    return ext;
-}
-
-+ (void)strataStopJITHelper:(NSObject *)helper {
-    if ([helper isKindOfClass:NSExtension.class]) [(NSExtension *)helper _kill:0];
-}
-
-+ (NSDictionary *)strataMemoryStatus {
-    void *task = SecTaskCreateFromSelf(NULL);
-    BOOL (^flag)(NSString *) = ^BOOL(NSString *key) {
-        if (!task) return NO;
-        CFTypeRef value = SecTaskCopyValueForEntitlement(task, (__bridge CFStringRef)key, NULL);
-        BOOL enabled = value && CFEqual(value, kCFBooleanTrue);
-        if (value) CFRelease(value);
-        return enabled;
-    };
-    NSString *memoryKey = @"com.apple.developer.kernel.increased-memory-limit";
-    NSString *addressKey = @"com.apple.developer.kernel.extended-virtual-addressing";
-    BOOL hostMemory = flag(memoryKey), hostAddress = flag(addressKey);
-    CFTypeRef signedIDValue = task ? SecTaskCopyValueForEntitlement(task, CFSTR("application-identifier"), NULL) : NULL;
-    NSString *hostSignedID = signedIDValue && CFGetTypeID(signedIDValue) == CFStringGetTypeID() ? [(__bridge NSString *)signedIDValue copy] : @"";
-    if (signedIDValue) CFRelease(signedIDValue);
-    if (task) CFRelease(task);
-    NSBundle *guest = [NSBundle bundleWithPath:[NSBundle.mainBundle.builtInPlugInsPath stringByAppendingPathComponent:@"LiveProcess.appex"]];
-    NSString *xml = guest.executablePath ? getExecutableEntitlementXML(guest.executablePath) : nil;
-    NSDictionary *entitlements = xml ? [NSPropertyListSerialization propertyListWithData:[xml dataUsingEncoding:NSUTF8StringEncoding] options:0 format:nil error:nil] : nil;
-    NSURL *root = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
-    NSData *sampleData = root ? [NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"Library/StrataDiagnostics/guest-memory.json"]] : nil;
-    NSDictionary *sample = sampleData ? [NSJSONSerialization JSONObjectWithData:sampleData options:0 error:nil] : nil;
-    if (![sample isKindOfClass:NSDictionary.class] || ![sample[@"schema"] isEqual:@1]) sample = @{};
-    return @{@"guestSample":sample, @"hostMemory":@(hostMemory), @"hostAddress":@(hostAddress),
-        @"guestMemory":@([entitlements[memoryKey] boolValue]), @"guestAddress":@([entitlements[addressKey] boolValue]),
-        @"hostSignedID":hostSignedID, @"guestSignedID":[entitlements[@"application-identifier"] isKindOfClass:NSString.class] ? entitlements[@"application-identifier"] : @"",
-        @"guestID":guest.bundleIdentifier ?: @"", @"teamID":[LCSharedUtils teamIdentifier] ?: @"",
-        @"availableMB":@(os_proc_available_memory() / (1024 * 1024)), @"physicalMB":@(NSProcessInfo.processInfo.physicalMemory / (1024 * 1024))};
-}
 #pragma mark Certificate & password
 
 + (NSData *)certificateData {
@@ -101,19 +40,7 @@ extern CFTypeRef SecTaskCopyValueForEntitlement(void *task, CFStringRef key, CFE
 
 #pragma mark Multitasking
 + (NSString *)liveProcessBundleIdentifier {
-    // first check if we have LiveProcess extension in our own bundle
-    NSBundle *liveProcessBundle = [NSBundle bundleWithPath:[NSBundle.mainBundle.builtInPlugInsPath stringByAppendingPathComponent:@"LiveProcess.appex"]];
-    if(liveProcessBundle) {
-        return liveProcessBundle.bundleIdentifier;
-    }
-    
-    // in LC2, attempt to guess LC1's LiveProcess extension
-    NSString *bundleID = [NSString stringWithFormat:@"com.kdt.livecontainer.%@.LiveProcess", LCSharedUtils.teamIdentifier];
-    if([NSExtension extensionWithIdentifier:bundleID error:nil]) {
-        return bundleID;
-    }
-    
-    return nil;
+    return LCSharedUtils.liveProcessBundleIdentifier;
 }
 
 + (void)launchMultitaskGuestApp:(NSString *)displayName completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler {

@@ -246,12 +246,6 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         
         let classicMode = appInfo.defaultClassicMode
         let multitask = classicMode == 0 ? (multitask ?? shouldLaunchInMultitaskMode) : false
-        // 只有真正需要 JIT 的 App 才走 guest scene。之前这里只看 enabler 类型，
-        // 于是选了「内置」之后所有 App 都被塞进多任务宿主，设置里的默认多任务还显示关闭。
-        let builtInJIT = LCUtils.appGroupUserDefault.integer(forKey: "LCJITEnablerType") == JITEnablerType.BuiltIn.rawValue
-            && (forceJIT ?? (appInfo.isJITNeeded || appInfo.is32bit))
-        var guestSceneLaunch = multitask
-        if #available(iOS 17.4, *), builtInJIT { guestSceneLaunch = true }
         
         if MultitaskManager.isMultitasking() || multitask,
            let currentDataFolder {
@@ -366,10 +360,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
             LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
         }
         if jitNeeded {
-            if guestSceneLaunch && builtInJIT {
-                LCUtils.appGroupUserDefault.set(true, forKey: "LCBuiltInJITWait")
-            }
-            if guestSceneLaunch, #available(iOS 17.4, *) {
+            if multitask, #available(iOS 17.4, *) {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     LCUtils.launchMultitaskGuestApp(appInfo.displayName()) { pidNumber, error in
                         if let error {
@@ -398,7 +389,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
                     await delegate?.jitLaunch(appName: self.appInfo.displayName(), classicMode: classicMode)
                 }
             }
-        } else if guestSceneLaunch, #available(iOS 16.0, *) {
+        } else if multitask, #available(iOS 16.0, *) {
             try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
         } else {
             if #available(iOS 26.0, *), FileManager.default.fileExists(atPath: "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE") {

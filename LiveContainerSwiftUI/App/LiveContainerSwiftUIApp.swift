@@ -14,29 +14,17 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         LCEditionInfo.ensureDefaultJITEnablerConfigured()
         LCBuiltInModulesManager.bootstrapIfBundled()
         let fm = FileManager()
-        var tempAppDataFolderNames : [String] = []
-        var tempTweakFolderNames : [String] = []
-        
         var tempApps: [LCAppModel] = []
         var tempArm32EmuApps: [LCAppModel] = []
         var tempHiddenApps: [LCAppModel] = []
         var tempURLSchemes: Set<String>? = DataManager.shared.model.multiLCStatus != 2 ? Set() : nil
 
         do {
-            // Apps whose folder could not be deleted are tombstoned so they stop
-            // coming back on every launch. Prune the list as folders disappear.
-            let tombstones = LCUninstallRepair.tombstones()
-            var presentFolders: Set<String> = []
-
             // load apps
             try fm.createDirectory(at: LCPath.bundlePath, withIntermediateDirectories: true)
             let appDirs = try fm.contentsOfDirectory(atPath: LCPath.bundlePath.path)
             for appDir in appDirs {
                 if !appDir.hasSuffix(".app") {
-                    continue
-                }
-                presentFolders.insert(appDir)
-                if tombstones.contains(appDir) {
                     continue
                 }
                 let newApp = LCAppInfo(bundlePath: "\(LCPath.bundlePath.path)/\(appDir)")!
@@ -60,10 +48,6 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     if !appDir.hasSuffix(".app") {
                         continue
                     }
-                    presentFolders.insert(appDir)
-                    if tombstones.contains(appDir) {
-                        continue
-                    }
                     let newApp = LCAppInfo(bundlePath: "\(LCPath.lcGroupBundlePath.path)/\(appDir)")!
                     newApp.relativeBundlePath = appDir
                     newApp.isShared = true
@@ -79,7 +63,26 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     }
                 }
             }
-            LCUninstallRepair.pruneTombstones(presentFolders: presentFolders)
+        } catch {
+            NSLog("[LC] error:\(error)")
+        }
+        
+        DataManager.shared.model.apps = tempApps
+        DataManager.shared.model.arm32EmuApps = tempArm32EmuApps
+        DataManager.shared.model.hiddenApps = tempHiddenApps
+        if let tempURLSchemes {
+            UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
+        }
+        Task {
+            await Self.initMiscellaneous()
+        }
+    }
+    private static func initMiscellaneous() async {
+        let fm = FileManager()
+        var tempAppDataFolderNames : [String] = []
+        var tempTweakFolderNames : [String] = []
+
+        do {
             // load document folders
             try fm.createDirectory(at: LCPath.dataPath, withIntermediateDirectories: true)
             let dataDirs = try fm.contentsOfDirectory(atPath: LCPath.dataPath.path)
@@ -106,14 +109,8 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
             NSLog("[LC] error:\(error)")
         }
         
-        DataManager.shared.model.apps = tempApps
-        DataManager.shared.model.arm32EmuApps = tempArm32EmuApps
-        DataManager.shared.model.hiddenApps = tempHiddenApps
         DataManager.shared.model.appDataFolderNames = tempAppDataFolderNames
         DataManager.shared.model.tweakFolderNames = tempTweakFolderNames
-        if let tempURLSchemes {
-            UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
-        }
     }
     
     var body: some Scene {

@@ -966,21 +966,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     )
                     installUrl = resolvedURL
                     didStartAccessing = resolvedURL.startAccessingSecurityScopedResource()
-                    if !fm.fileExists(atPath: resolvedURL.path) {
-                        if didStartAccessing {
-                            resolvedURL.stopAccessingSecurityScopedResource()
-                        }
-                        LCUtils.clearLaunchExtensionFileBookmark()
-                        errorInfo = "分享出来的 IPA「\(resolvedURL.lastPathComponent)」已经被系统清理了。失效书签已清掉，请重新导入：在 LC 里点右上角 + 选这个 IPA，或回到「文件」App 用「共享 → LiveContainer」。"
-                        errorShow = true
-                        return
-                    }
                 } catch {
-                    // The bookmark lingers forever once written, so a temp IPA that has been
-                    // cleaned up turns into a permanent "file does not exist" wall. Clear it and
-                    // point at the two import routes that do work.
-                    LCUtils.clearLaunchExtensionFileBookmark()
-                    errorInfo = "这次导入用的临时 IPA 已经不在了（\(error.localizedDescription)）。\n上一次分享留下的失效书签已清掉，请重新导入：在 LC 里点右上角 + 选这个 IPA，或回到「文件」App 长按 IPA → 共享 → LiveContainer。"
+                    errorInfo =  "Failed to resolve shared IPA bookmark: \(error.localizedDescription)"
                     errorShow = true
                     return
                 }
@@ -1245,10 +1232,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 
             
             if let jitEnabler = JITEnablerType(rawValue: rawEnabler) {
-                if jitEnabler == .BuiltIn {
-                    startBuiltInJIT(pid: pid, script: script)
-                    return
-                }
                 if jitEnabler == .StosDebug || jitEnabler == .StosDebugLC {
                     let encoded = encodedData.map { "&script=\($0)" } ?? ""
                     if jitEnabler == .StosDebugLC {
@@ -1272,36 +1255,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     return
                 }
                 
-                if jitEnabler == .SideStore || jitEnabler == .AltStore {
-                    // The store flips get-task-allow on our own process, then the guest is
-                    // relaunched from scratch, so there is no pid to hand over here. Without
-                    // this branch the code below would fall through to stikjit:// and quietly
-                    // do nothing when StikDebug is not installed.
-                    if LCUtils.storeNeedsManualJIT(forAltStore: jitEnabler == .AltStore) {
-                        // AltStore only knows "open the app, then attach from AltServer", so
-                        // there is nothing to call. Jump to AltStore and hand the steps over.
-                        if let url = URL(string: "altstore://"), UIApplication.shared.canOpenURL(url) {
-                            UIApplication.shared.open(url)
-                            errorInfo = LCUtils.altStoreManualJITHint
-                        } else {
-                            errorInfo = "AltStore is not installed (or its scheme is blocked). Reinstall it, or switch to StikDebug / the built-in JIT."
-                        }
-                        errorShow = true
-                        return
-                    }
-                    guard let bundleId = Bundle.main.bundleIdentifier else { return }
-                    for scheme in LCUtils.storeEnableJITSchemes(forAltStore: false) {
-                        if let url = URL(string: "\(scheme)://enable-jit?bundle-id=\(bundleId)"),
-                           UIApplication.shared.canOpenURL(url) {
-                            UIApplication.shared.open(url)
-                            return
-                        }
-                    }
-                    errorInfo = "SideStore cannot enable JIT for this launch. Make sure SideStore is installed and updated, or switch to StikDebug or the built-in JIT."
-                    errorShow = true
-                    return
-                }
-                
                 let encoded = encodedData.map { "&script-data=\($0)" } ?? ""
                 if let url = URL(string: "stikjit://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)&pid=\(pid)\(encoded)") {
                     if jitEnabler == .StikJITLC {
@@ -1320,23 +1273,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 }
             }
-        }
-    }
-
-    /// Built-in JIT keeps running after this returns; the guest waits for the
-    /// debugger on its own, and the modal only reports progress.
-    @MainActor
-    func startBuiltInJIT(pid: Int, script: String?) {
-        jitLog = ""
-        Task { @MainActor in
-            let enableTask = Task { @MainActor in
-                let succeeded = await LCBuiltInJIT.enable(pid: Int32(pid), script: script) { [self] line in
-                    jitLog += "\(line)\n"
-                }
-                if succeeded { jitAlert.close(result: true) }
-            }
-            let _ = await jitAlert.open()
-            enableTask.cancel()
         }
     }
 

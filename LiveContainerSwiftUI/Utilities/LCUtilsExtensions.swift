@@ -5,7 +5,6 @@
 //  Created by s s on 2026/3/20.
 //
 
-import Darwin
 import LocalAuthentication
 
 extension LCUtils {
@@ -167,39 +166,6 @@ extension LCUtils {
         default:
             return "Unknown Store"
         }
-    }
-    
-    /// URL schemes that can wake a store up. AltStore registers exactly two in its Info.plist
-    /// ("altstore" and "altstore-com.rileytestut.AltStore"), so there is no "classic" variant
-    /// to probe — older AltStore builds answered on "altstore" too.
-    public static func storeEnableJITSchemes(forAltStore isAltStore: Bool) -> [String] {
-        return isAltStore ? ["altstore"] : ["sidestore"]
-    }
-    
-    /// Same list, used when the store has to hand over a signing certificate.
-    public static func storeCertificateSchemes(forAltStore isAltStore: Bool) -> [String] {
-        return isAltStore ? ["altstore"] : ["sidestore"]
-    }
-    
-    /// AltStore cannot be asked to enable JIT over a URL. EnableJITOperation.swift opens the
-    /// target app itself and then sends EnableUnsignedCodeExecutionRequest(processName:) to
-    /// AltServer, which attaches over the network — so the switch has to be flipped by hand
-    /// from AltStore's UI while AltServer runs on the same Wi-Fi.
-    public static let altStoreManualJITHint = """
-    已切到 AltStore。请长按 LiveContainer → 开启 JIT（AltServer 需与手机在同一 Wi-Fi），然后切回这里，正在等待 JIT 的 App 会自己继续。
-    """
-    
-    /// SideStore keeps answering on sidestore://enable-jit, so only AltStore needs the manual path.
-    public static func storeNeedsManualJIT(forAltStore isAltStore: Bool) -> Bool {
-        return isAltStore
-    }
-    
-    /// "LCLaunchExtensionFileBookmark" is one-shot state: ShareExtension and the multi-LC packer
-    /// write it, but nothing ever removes it. Once the temporary IPA behind it is gone, every
-    /// later "open this IPA with LiveContainer" dies on that dead entry with
-    /// NSFileReadNoSuchFileError ("file does not exist"), so drop it whenever it stops resolving.
-    public static func clearLaunchExtensionFileBookmark() {
-        LCUtils.appGroupUserDefault.removeObject(forKey: "LCLaunchExtensionFileBookmark")
     }
     
     public static func removeAppKeychain(dataUUID label: String) {
@@ -521,36 +487,10 @@ extension LCUtils {
                 onServerMessage?("JIT acquisition will continue in StikDebug.")
             }
             await UIApplication.shared.open(launchURL)
-        } else if jitEnabler == .SideStore || jitEnabler == .AltStore {
-            // SideStore answers on sidestore://enable-jit and flips the bit on the asking
-            // process. AltStore has no such route at all: its EnableJITOperation launches the
-            // app and asks AltServer to attach to the process by name, so all we can do is
-            // bring AltStore forward and tell the user what to long-press.
-            let isAltStore = (jitEnabler == .AltStore)
-            let storeName = isAltStore ? "AltStore" : "SideStore"
-            var opened = false
-            if LCUtils.storeNeedsManualJIT(forAltStore: isAltStore) {
-                onServerMessage?(LCUtils.altStoreManualJITHint)
-                if let url = URL(string: "altstore://"), await UIApplication.shared.canOpenURL(url) {
-                    await UIApplication.shared.open(url)
-                    opened = true
-                }
-            } else {
-                onServerMessage?("JIT acquisition will continue in \(storeName).")
-                if let bundleId = Bundle.main.bundleIdentifier {
-                    for scheme in LCUtils.storeEnableJITSchemes(forAltStore: false) {
-                        guard let url = URL(string: "\(scheme)://enable-jit?bundle-id=\(bundleId)") else { continue }
-                        if await UIApplication.shared.canOpenURL(url) {
-                            await UIApplication.shared.open(url)
-                            opened = true
-                            break
-                        }
-                    }
-                }
-            }
-            if !opened {
-                onServerMessage?("\(storeName) is not installed. Choose StikDebug or the built-in JIT instead.")
-            }
+        } else if jitEnabler == .SideStore {
+            onServerMessage?("JIT acquisition will continue in SideStore.")
+            let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)")!
+            await UIApplication.shared.open(launchURL)
         }
         return false
     }
@@ -716,82 +656,6 @@ extension LCUtils {
 
         Task {
             try await stikDebugApp.runApp(multitask: multitask, bundleIdOverride: "builtinStikDebug", urlStr: urlStr)
-        }
-    }
-}
-
-/// Uninstall helpers.
-///
-/// Deleting a guest app means deleting its folder: the app list is rebuilt by
-/// scanning `Documents/Applications` (and the shared Applications folder) every
-/// launch, so there is no database record to drop. When the filesystem refuses
-/// the delete the entry would come back forever, which is what users reported as
-/// "this app cannot be uninstalled". These helpers retry once after repairing
-/// permissions, and when the folder still refuses to go away they record a
-/// tombstone so the list stops showing it while the leftover stays visible to the
-/// user instead of silently piling up.
-enum LCUninstallRepair {
-    static let tombstoneKey = "LCUninstallTombstones"
-
-    static func tombstones() -> Set<String> {
-        return Set(UserDefaults.standard.stringArray(forKey: tombstoneKey) ?? [])
-    }
-
-    static func addTombstone(_ folderName: String) {
-        guard !folderName.isEmpty else { return }
-        var set = tombstones()
-        set.insert(folderName)
-        UserDefaults.standard.set(Array(set), forKey: tombstoneKey)
-    }
-
-    /// Forget tombstones whose folder no longer exists, so a manual cleanup in the
-    /// Files app does not keep the entry buried forever.
-    static func pruneTombstones(presentFolders: Set<String>) {
-        let set = tombstones()
-        let kept = set.intersection(presentFolders)
-        if kept != set {
-            UserDefaults.standard.set(Array(kept), forKey: tombstoneKey)
-        }
-    }
-
-    /// Clear immutable / append-only flags and give the owner write permission back.
-    /// Bundles restored from a backup or carried over from another signing identity
-    /// can arrive read-only, which makes both the delete and any later metadata
-    /// write fail with EACCES.
-    static func makeWritable(_ path: String) {
-        let fm = FileManager.default
-        var isDirectory: ObjCBool = false
-        guard fm.fileExists(atPath: path, isDirectory: &isDirectory) else { return }
-        let parent = (path as NSString).deletingLastPathComponent
-        chflags(parent, 0)
-        chmod(parent, mode_t(0o755))
-        chflags(path, 0)
-        chmod(path, mode_t(0o755))
-        guard isDirectory.boolValue, let enumerator = fm.enumerator(atPath: path) else { return }
-        for case let relative as String in enumerator {
-            let child = (path as NSString).appendingPathComponent(relative)
-            chflags(child, 0)
-            chmod(child, mode_t(0o755))
-        }
-    }
-
-    /// Removes a bundle, retrying once after a permission repair.
-    /// Returns true when the folder is gone afterwards.
-    static func removeBundle(atPath path: String, failure: inout String?) -> Bool {
-        do {
-            try FileManager.default.removeItem(atPath: path)
-            return true
-        } catch {
-            let firstMessage = error.localizedDescription
-            makeWritable(path)
-            do {
-                try FileManager.default.removeItem(atPath: path)
-                return true
-            } catch let secondError {
-                let message = secondError.localizedDescription
-                failure = message.isEmpty ? firstMessage : message
-                return false
-            }
         }
     }
 }

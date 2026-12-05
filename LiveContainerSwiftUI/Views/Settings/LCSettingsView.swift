@@ -18,15 +18,11 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
     case SideStore = 4
     case StosDebug = 5
     case StosDebugLC = 6
-    case BuiltIn = 7
-    case AltStore = 8
-    case StikJITHeadless = 9
-    case StikDebugBuiltIn = 10
+    case StikJITHeadless = 7
+    case StikDebugBuiltIn = 8
 
     static var availableCases: [JITEnablerType] {
         var cases: [JITEnablerType] = []
-        cases.append(.BuiltIn)
-        cases.append(.AltStore)
 #if LC_ENABLE_BUILTIN_STIKJIT
         if #available(iOS 17.4, *) {
             cases.append(.StikDebugBuiltIn)
@@ -54,10 +50,8 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
         case .StosDebug: "StosDebug"
         case .StosDebugLC: "StosDebug (Another LiveContainer/Multitask)"
         case .SideStore: "SideStore"
-        case .AltStore: "AltStore (AltServer)"
         case .JITStreamerEBLegacy: "JitStreamer-EB (Relaunch)"
         case .SideJITServer: "SideJITServer/JITStreamer 2.0"
-        case .BuiltIn: "lc.jit.builtin".loc
         }
     }
 }
@@ -277,19 +271,6 @@ struct LCSettingsView: View {
                     } label: {
                         Text("lc.settings.jitEnabler".loc)
                     }
-                    if JITEnabler == .AltStore {
-                        // AltStore exposes no enable-jit URL; the bit is flipped by AltServer.
-                        Text(LCUtils.altStoreManualJITHint)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    if JITEnabler == .BuiltIn {
-                        NavigationLink {
-                            LCBuiltInJITSetupView()
-                        } label: {
-                            Text("lc.jit.setup.open".loc)
-                        }
-                    }
                     if JITEnabler == .StikJITHeadless || JITEnabler == .StikDebugBuiltIn {
                         let pairingStatus = LCPairingFileManager.inspectStatus()
                         HStack {
@@ -375,22 +356,6 @@ struct LCSettingsView: View {
                     }
                 } footer: {
                     Text("lc.settings.silentOpenWebPageDesc".loc)
-                }
-                
-                Section {
-                    NavigationLink {
-                        StrataMemorySettings()
-                    } label: {
-                        Label("Memory and signing permissions".loc, systemImage: "memorychip")
-                    }
-                }
-                
-                Section {
-                    NavigationLink {
-                        LCBuiltInPluginSettings()
-                    } label: {
-                        Label("Built-in plugins".loc, systemImage: "puzzlepiece.extension")
-                    }
                 }
                 
                 if sharedModel.isHiddenAppUnlocked {
@@ -789,24 +754,11 @@ struct LCSettingsView: View {
             }
         }
         
-        // Ask the store we are actually signed by. Detection can come back Unknown for a
-        // fresh sideload, so fall back to probing every scheme that could answer.
-        var candidateSchemes: [String]
-        switch store {
-        case .AltStore:
-            candidateSchemes = LCUtils.storeCertificateSchemes(forAltStore: true)
-        case .SideStore:
-            candidateSchemes = LCUtils.storeCertificateSchemes(forAltStore: false)
-        default:
-            candidateSchemes = LCUtils.storeCertificateSchemes(forAltStore: true)
-                + LCUtils.storeCertificateSchemes(forAltStore: false)
-        }
-        var storeScheme = candidateSchemes.first ?? "sidestore"
-        for scheme in candidateSchemes {
-            if let probe = URL(string: "\(scheme)://"), UIApplication.shared.canOpenURL(probe) {
-                storeScheme = scheme
-                break
-            }
+        let storeScheme : String
+        if store == .AltStore {
+            storeScheme = "altstore-classic"
+        } else {
+            storeScheme = "sidestore"
         }
         
         guard let url = URL(string: "\(storeScheme.lowercased())://certificate?callback_template=livecontainer%3A%2F%2Fcertificate%3Fcert%3D%24%28BASE64_CERT%29%26password%3D%24%28PASSWORD%29") else {

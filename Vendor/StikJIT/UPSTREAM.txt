@@ -1,2 +1,0 @@
-https://github.com/StikDebug/StikJIT
-32287268fa5824f9edce4cb359f5833ce0cf7b00
