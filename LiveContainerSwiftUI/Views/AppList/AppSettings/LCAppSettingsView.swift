@@ -37,6 +37,7 @@ struct LCAppSettingsView: View {
     @State private var errorShow = false
     @State private var errorInfo = ""
     @State private var selectUnusedContainerSheetShow = false
+    @State private var showJITScriptEditor = false
     
     @EnvironmentObject private var sharedModel : SharedModel
     
@@ -156,9 +157,16 @@ struct LCAppSettingsView: View {
                     HStack {
                         Text("lc.appSettings.jit26.script".loc)
                         Spacer()
-                        if let base64String = model.jitLaunchScriptJs, !base64String.isEmpty {
-                            // Show a generic name since we're not storing the filename
-                            Text("lc.appSettings.jit26.scriptLoaded".loc)
+                        if let scriptVal = model.jitLaunchScriptJs, !scriptVal.isEmpty {
+                            let label: String = {
+                                if scriptVal == "auto" { return "自动匹配 (StikDebug 规则)" }
+                                if scriptVal == "/Frameworks/StikJIT.framework/universal.js" { return "universal.js" }
+                                if scriptVal == "/Frameworks/StikJIT.framework/legacy.js" { return "legacy.js" }
+                                if scriptVal == "/Geode.js" { return "Geode.js" }
+                                if scriptVal == "/maciOS.js" { return "maciOS.js" }
+                                return "lc.appSettings.jit26.scriptLoaded".loc
+                            }()
+                            Text(label)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                                 .foregroundColor(.primary)
@@ -171,7 +179,7 @@ struct LCAppSettingsView: View {
                             }
                             .buttonStyle(BorderlessButtonStyle())
                         } else {
-                            Text("No file selected")
+                            Text("无脚本 (推荐·仅激活 JIT)")
                                 .foregroundColor(.gray)
                         }
                         Button(action: {
@@ -197,6 +205,9 @@ struct LCAppSettingsView: View {
                         }) {
                             Text("lc.common.select".loc)
                         }
+                    }
+                    Button("选择 / 编辑此游戏的 JIT 脚本 (无脚本 / 自动 / Geode / universal / legacy)") {
+                        showJITScriptEditor = true
                     }
                 }
                 if model.uiIs32bit {
@@ -478,6 +489,9 @@ struct LCAppSettingsView: View {
         }
         .sheet(isPresented: $selectUnusedContainerSheetShow) {
             LCSelectContainerView(isPresent: $selectUnusedContainerSheetShow, delegate: self)
+        }
+        .sheet(isPresented: $showJITScriptEditor) {
+            LCAppJITScriptEditorSheet(model: model)
         }
         .fileImporter(isPresented: $choosingStorage, allowedContentTypes: [.folder]) { result in
             Task { await importDataStorage(result: result) }

@@ -9,7 +9,7 @@ protocol LCAppModelDelegate {
     func showRunWhenMultitaskAlert() async -> Bool?
 }
 
-class LCAppModel: ObservableObject, Hashable {
+class LCAppModel: ObservableObject, Hashable, Identifiable {
     
     @Published var appInfo : LCAppInfo
     
@@ -353,10 +353,18 @@ class LCAppModel: ObservableObject, Hashable {
         var jitNeeded = appInfo.isJITNeeded || appInfo.is32bit
         if let forceJIT {
             jitNeeded = forceJIT
+            UserDefaults.standard.set(forceJIT, forKey: "LCForceJITForNextLaunch")
+            UserDefaults.standard.set(!forceJIT, forKey: "LCSkipJITForNextLaunch")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "LCForceJITForNextLaunch")
+            UserDefaults.standard.removeObject(forKey: "LCSkipJITForNextLaunch")
         }
 #if targetEnvironment(simulator)
         jitNeeded = false
 #endif
+        if !multitask {
+            LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
+        }
         if jitNeeded {
             if guestSceneLaunch && builtInJIT {
                 LCUtils.appGroupUserDefault.set(true, forKey: "LCBuiltInJITWait")

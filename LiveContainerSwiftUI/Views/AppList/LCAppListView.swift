@@ -36,6 +36,31 @@ struct AppReplaceOption : Hashable {
     var appToReplace: LCAppModel?
 }
 
+private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController {
+        if let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type {
+            return cls.init()
+        }
+        return UIViewController()
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: ()) {
+        let suspendSel = NSSelectorFromString("suspendForBackgroundOrMultitask:")
+        if uiViewController.responds(to: suspendSel) {
+            let imp = uiViewController.method(for: suspendSel)
+            typealias SuspendFunc = @convention(c) (AnyObject, Selector, Bool) -> Void
+            let fn = unsafeBitCast(imp, to: SuspendFunc.self)
+            fn(uiViewController, suspendSel, false)
+        }
+        let restoreSel = NSSelectorFromString("restoreHostBarsIfNeeded")
+        if uiViewController.responds(to: restoreSel) {
+            uiViewController.perform(restoreSel)
+        }
+    }
+}
+
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var didAppear = false
     // ipa choosing stuff
@@ -80,6 +105,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
+    @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) private var builtInAnimeThemeEnabled = true
+    @State private var builtInThemeRevision = 0
+
+    private var shouldRenderBuiltInAnimeTheme: Bool {
+        _ = builtInThemeRevision
+        return LCBuiltInModulesManager.isAnimeThemeBundled && builtInAnimeThemeEnabled && LCBuiltInModulesManager.isAnimeThemeLoaded
+    }
     
     @State private var isViewAppeared = false
     
@@ -122,93 +154,124 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     var body: some View {
         NavigationView {
-            ScrollView {
-                NavigationLink(
-                    destination: navigateTo,
-                    isActive: $isNavigationActive,
-                    label: {
-                        EmptyView()
-                })
-                .hidden()
-                
-                LazyVStack {
-                    ForEach(filteredApps, id: \.self) { app in
-                        LCAppBanner(appModel: app, delegate: self)
-                    }
-                    .transition(.scale)
-                }
-                .padding()
-                .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredApps)
+            Group {
+                if shouldRenderBuiltInAnimeTheme {
+                    ZStack {
+                        NavigationLink(
+                            destination: navigateTo,
+                            isActive: $isNavigationActive,
+                            label: {
+                                EmptyView()
+                        })
+                        .hidden()
 
-                VStack {
-                    if LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
-                        if sharedModel.isHiddenAppUnlocked {
-                            LazyVStack {
-                                HStack {
-                                    Text("lc.appList.hiddenApps".loc)
-                                        .font(.system(.title2).bold())
-                                    Spacer()
-                                }
-                                
-                                ForEach(filteredHiddenApps, id: \.self) { app in
-                                    LCAppBanner(appModel: app, delegate: self)
-                                }
-                                .transition(.scale)
-                                
-                            }
-                            .padding()
-                            .transition(.opacity)
-                            .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredHiddenApps)
-                            
-                            if sharedModel.hiddenApps.count == 0 {
-                                Text("lc.appList.hideAppTip".loc)
-                                    .foregroundStyle(.gray)
-                            }
-                        }
-                    } else if sharedModel.hiddenApps.count > 0 {
+                        LCBuiltInAnimeLauncherView()
+                            .ignoresSafeArea()
+                    }
+                } else {
+                    ScrollView {
+                        NavigationLink(
+                            destination: navigateTo,
+                            isActive: $isNavigationActive,
+                            label: {
+                                EmptyView()
+                        })
+                        .hidden()
+                        
                         LazyVStack {
-                            HStack {
-                                Text("lc.appList.hiddenApps".loc)
-                                    .font(.system(.title2).bold())
-                                Spacer()
+                            ForEach(filteredApps, id: \.self) { app in
+                                LCAppBanner(appModel: app, delegate: self)
                             }
-                            ForEach(filteredHiddenApps, id: \.self) { app in
-                                if sharedModel.isHiddenAppUnlocked {
-                                    LCAppBanner(appModel: app, delegate: self)
-                                } else {
-                                    LCAppSkeletonBanner()
-                                }
-                            }
-                            .animation(.easeInOut, value: sharedModel.isHiddenAppUnlocked)
-                            .onTapGesture {
-                                Task { await authenticateUser() }
-                            }
+                            .transition(.scale)
                         }
                         .padding()
-                        .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredHiddenApps)
-                    }
+                        .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredApps)
 
-                    let appCount = sharedModel.isHiddenAppUnlocked ? filteredApps.count + filteredHiddenApps.count : filteredApps.count
-                    Text(appCount > 0 || searchContext.debouncedQuery != "" ? "lc.appList.appCounter %lld".localizeWithFormat(appCount) : (sharedModel.multiLCStatus == 2 ? "lc.appList.convertToSharedToShowInLC2".loc : "lc.appList.installTip".loc))
-                        .padding(.horizontal)
-                        .foregroundStyle(.gray)
-                        .animation(searchContext.isTyping ? nil : .easeInOut, value: appCount)
-                        .onTapGesture(count: 3) {
-                            Task { await authenticateUser() }
+                        VStack {
+                            if LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
+                                if sharedModel.isHiddenAppUnlocked {
+                                    LazyVStack {
+                                        HStack {
+                                            Text("lc.appList.hiddenApps".loc)
+                                                .font(.system(.title2).bold())
+                                            Spacer()
+                                        }
+                                        
+                                        ForEach(filteredHiddenApps, id: \.self) { app in
+                                            LCAppBanner(appModel: app, delegate: self)
+                                        }
+                                        .transition(.scale)
+                                        
+                                    }
+                                    .padding()
+                                    .transition(.opacity)
+                                    .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredHiddenApps)
+                                    
+                                    if sharedModel.hiddenApps.count == 0 {
+                                        Text("lc.appList.hideAppTip".loc)
+                                            .foregroundStyle(.gray)
+                                    }
+                                }
+                            } else if sharedModel.hiddenApps.count > 0 {
+                                LazyVStack {
+                                    HStack {
+                                        Text("lc.appList.hiddenApps".loc)
+                                            .font(.system(.title2).bold())
+                                        Spacer()
+                                    }
+                                    ForEach(filteredHiddenApps, id: \.self) { app in
+                                        if sharedModel.isHiddenAppUnlocked {
+                                            LCAppBanner(appModel: app, delegate: self)
+                                        } else {
+                                            LCAppSkeletonBanner()
+                                        }
+                                    }
+                                    .animation(.easeInOut, value: sharedModel.isHiddenAppUnlocked)
+                                    .onTapGesture {
+                                        Task { await authenticateUser() }
+                                    }
+                                }
+                                .padding()
+                                .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredHiddenApps)
+                            }
+
+                            let appCount = sharedModel.isHiddenAppUnlocked ? filteredApps.count + filteredHiddenApps.count : filteredApps.count
+                            Text(appCount > 0 || searchContext.debouncedQuery != "" ? "lc.appList.appCounter %lld".localizeWithFormat(appCount) : (sharedModel.multiLCStatus == 2 ? "lc.appList.convertToSharedToShowInLC2".loc : "lc.appList.installTip".loc))
+                                .padding(.horizontal)
+                                .foregroundStyle(.gray)
+                                .animation(searchContext.isTyping ? nil : .easeInOut, value: appCount)
+                                .onTapGesture(count: 3) {
+                                    Task { await authenticateUser() }
+                                }
+                        }.animation(searchContext.isTyping ? nil : .easeInOut, value: LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding"))
+
+                        if sharedModel.multiLCStatus == 2 {
+                            Text("lc.appList.manageInPrimaryTip".loc).foregroundStyle(.gray).padding()
                         }
-                }.animation(searchContext.isTyping ? nil : .easeInOut, value: LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding"))
 
-                if sharedModel.multiLCStatus == 2 {
-                    Text("lc.appList.manageInPrimaryTip".loc).foregroundStyle(.gray).padding()
+                    }
+                    .coordinateSpace(name: "scroll")
+                    .onAppear {
+                        onAppear()
+                        if sharedAppSortManager.sortedApps.isEmpty && !sharedModel.apps.isEmpty {
+                            sharedAppSortManager.sortedApps = sharedAppSortManager.getSortedApps(
+                                sharedModel.apps,
+                                sortType: sharedAppSortManager.appSortType,
+                                customSortOrder: sharedAppSortManager.customSortOrder
+                            )
+                        }
+                    }
                 }
-
             }
             .navigationBarProgressBar(show:$installprogressVisible, progress: $installProgressPercentage)
-            .coordinateSpace(name: "scroll")
             .onAppear {
                 if !didAppear {
                     onAppear()
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: LCBuiltInModulesManager.themeModeDidChangeNotification)) { _ in
+                builtInAnimeThemeEnabled = LCBuiltInModulesManager.isAnimeThemeEnabled
+                builtInThemeRevision += 1
             }
             
             .navigationTitle("lc.appList.myApps".loc)
@@ -234,21 +297,46 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    if(UserDefaults.sideStoreExist()) {
-                        Button {
-                            LCUtils.openSideStore(delegate: self)
-                        } label: {
-                            IconImageView(icon: BuiltInSideStoreAppInfo.shared.iconIsDarkIcon(darkModeIcon))
-                                .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
-
+                    if UserDefaults.sideStoreExist() || UserDefaults.stikDebugExist() {
+                        HStack(spacing: 12) {
+                            if UserDefaults.sideStoreExist() {
+                                Button {
+                                    if LCLoopbackPolicy.isSideStoreAutoCheckEnabled {
+                                        LCUtils.openSideStoreWithLoopbackCheck(delegate: self, autoRefreshAll: false)
+                                    } else {
+                                        LCUtils.openSideStore(delegate: self)
+                                    }
+                                } label: {
+                                    IconImageView(icon: BuiltInSideStoreAppInfo.shared.iconIsDarkIcon(darkModeIcon))
+                                        .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+                                }
+                                .contextMenu {
+                                    Button {
+                                        LCUtils.openSideStoreWithLoopbackCheck(delegate: self, autoRefreshAll: true)
+                                    } label: {
+                                        Label("一键检测回环并刷新全部应用", systemImage: "arrow.triangle.2.circlepath")
+                                    }
+                                    Button {
+                                        LCUtils.openSideStore(delegate: self)
+                                    } label: {
+                                        Label("直接打开内置 SideStore（跳过检测）", systemImage: "arrow.up.forward.app")
+                                    }
+                                }
+                            }
+                            if UserDefaults.stikDebugExist() {
+                                Button {
+                                    LCUtils.openStikDebug(delegate: self, multitask: true)
+                                } label: {
+                                    IconImageView(icon: BuiltInStikDebugAppInfo.shared.iconIsDarkIcon(darkModeIcon))
+                                        .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+                                }
+                            }
                         }
                     } else {
                         Button("Help", systemImage: "questionmark") {
                             helpPresent = true
                         }
                     }
-                    
-
                 }
                 
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1021,7 +1109,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         
         if appFound == nil && bundleId == "builtinSideStore" {
-            appFound = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
+            appFound = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: self)
+        }
+        if appFound == nil && bundleId == "builtinStikDebug" {
+            appFound = LCAppModel(appInfo: BuiltInStikDebugAppInfo.shared, delegate: self)
         }
         
         if isFoundAppLocked && !sharedModel.isHiddenAppUnlocked {
@@ -1069,6 +1160,26 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async {
+        let defaults = LCUtils.appGroupUserDefault
+        let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
+            ? defaults.integer(forKey: "LCJITEnablerType")
+            : LCEditionInfo.defaultJITEnabler.rawValue
+        if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless || JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn {
+            var failureMessage = ""
+            let ok = await LCUtils.askForJIT(withScript: script, appName: appName, classicMode: classicMode) { msg in
+                failureMessage = msg
+            }
+            if !ok {
+                UserDefaults.standard.removeObject(forKey: "selected")
+                UserDefaults.standard.removeObject(forKey: "selectedContainer")
+                await MainActor.run {
+                    self.errorInfo = failureMessage.isEmpty ? "内置 StikJIT / StikDebug 启动前检查失败。" : failureMessage
+                    self.errorShow = true
+                }
+            }
+            return
+        }
+
         await MainActor.run {
             jitLog = ""
         }
@@ -1093,11 +1204,47 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
     
     func jitLaunch(withPID pid: Int, withScript script: String? = nil, appName: String) async {
+        let defaults = LCUtils.appGroupUserDefault
+        let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
+            ? defaults.integer(forKey: "LCJITEnablerType")
+            : LCEditionInfo.defaultJITEnabler.rawValue
+        if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless || JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn {
+            let hostScheme = LCUtils.appUrlScheme() ?? "livecontainer"
+            let docPath = LCPath.docPath.path
+            let forceScript = defaults.bool(forKey: "LCStikJITForceScript")
+            var resolvedScript = script ?? ""
+            if resolvedScript == "auto" || (JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn && resolvedScript.isEmpty) {
+                resolvedScript = NSExtension.autoStikDebugScript(forAppName: appName) ?? ""
+                if resolvedScript == "auto" { resolvedScript = "" }
+            }
+            let finalScript = resolvedScript
+            let errText: String? = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let err = NSExtension.spawnStikJIT(
+                        withHostURLScheme: hostScheme,
+                        docPath: docPath,
+                        script: finalScript,
+                        forceScript: forceScript,
+                        targetPID: pid_t(pid)
+                    )
+                    continuation.resume(returning: err)
+                }
+            }
+            if let errText, !errText.isEmpty {
+                await MainActor.run {
+                    self.errorInfo = errText
+                    self.errorShow = true
+                }
+            }
+            return
+        }
+
         await MainActor.run {
-            let encodedData = script?.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
+            let normalizedExternalScript = LCPerformanceOptimizer.externalJITScriptData(from: script)
+            let encodedData = normalizedExternalScript?.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
                 
             
-            if let jitEnabler = JITEnablerType(rawValue: LCUtils.appGroupUserDefault.integer(forKey: "LCJITEnablerType")) {
+            if let jitEnabler = JITEnablerType(rawValue: rawEnabler) {
                 if jitEnabler == .BuiltIn {
                     startBuiltInJIT(pid: pid, script: script)
                     return

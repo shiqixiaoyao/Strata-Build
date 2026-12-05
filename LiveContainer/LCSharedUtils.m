@@ -432,4 +432,20 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 
     return result;
 }
+
++ (NSString *)liveProcessBundleIdentifier {
+    NSBundle *liveProcessBundle = [NSBundle bundleWithPath:[NSBundle.mainBundle.builtInPlugInsPath stringByAppendingPathComponent:@"LiveProcess.appex"]];
+    if (liveProcessBundle) {
+        return liveProcessBundle.bundleIdentifier;
+    }
+
+    NSString *teamID = LCSharedUtils.teamIdentifier;
+    if (teamID.length > 0) {
+        NSString *bundleID = [NSString stringWithFormat:@"com.kdt.livecontainer.%@.LiveProcess", teamID];
+        if ([NSExtension extensionWithIdentifier:bundleID error:nil]) {
+            return bundleID;
+        }
+    }
+    return nil;
+}
 @end

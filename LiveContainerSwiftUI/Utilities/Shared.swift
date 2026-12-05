@@ -20,6 +20,9 @@ struct LCPath {
     public static let dataPath = docPath.appendingPathComponent("Data/Application")
     public static let appGroupPath = docPath.appendingPathComponent("Data/AppGroup")
     public static let tweakPath = docPath.appendingPathComponent("Tweaks")
+    public static let stikJITDir = docPath.appendingPathComponent("StikJIT")
+    public static let pairingFilePath = stikJITDir.appendingPathComponent("pairingFile.plist")
+    public static let sideStorePairingFilePath = docPath.appendingPathComponent("SideStore/Documents/ALTPairingFile.mobiledevicepairing")
     
     public static let lcGroupDocPath = {
         let fm = FileManager()

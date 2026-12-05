@@ -11,6 +11,8 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     init() {
+        LCEditionInfo.ensureDefaultJITEnablerConfigured()
+        LCBuiltInModulesManager.bootstrapIfBundled()
         let fm = FileManager()
         var tempAppDataFolderNames : [String] = []
         var tempTweakFolderNames : [String] = []

@@ -231,6 +231,18 @@ mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/PlugIns/AltWidg
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable LiveWidgetExtension"  ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/Info.plist
 mv ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/AltWidgetExtension ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension
 
+# --- Built-in StikDebug 3.2.2: framework, zero extra App ID ---------------
+cd tmp
+wget https://github.com/StikDebug/StikDebug/releases/download/3.2.2/StikDebug-3.2.2.ipa
+unzip -o StikDebug-3.2.2.ipa
+cd ..
+mv ./tmp/Payload/StikDebug.app ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework
+./dylibify ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug.dylib
+rm ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug
+mv ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug.dylib ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug
+ldid -S"" ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug
+cp ./.github/stikdebug/LCAppInfo.plist ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/
+
 # Sign
 rm -r .zsign_cache
 find payloadlc/Payload -type d -name "_CodeSignature" -exec rm -r {} +

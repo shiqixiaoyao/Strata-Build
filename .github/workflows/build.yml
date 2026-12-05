@@ -33,6 +33,16 @@ jobs:
       - name: Fetch bundled dependencies
         run: |
           python3 Scripts/fetch-bundled-dependencies.py
+      - name: Prepare built-in JIT dependencies
+        run: |
+          mkdir -p Dependencies
+          curl -fsSL -o /tmp/StikJIT-xcframework.zip https://github.com/StikDebug/StikJIT/releases/download/2.0.1/StikJIT.xcframework.zip
+          unzip -q -o /tmp/StikJIT-xcframework.zip -d Dependencies
+          test -d Dependencies/StikJIT.xcframework
+          curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal
+          source "$HOME/.cargo/env"
+          rustup target add aarch64-apple-ios
+          bash StikPairFFI/build_xcframework.sh "$PWD/Dependencies/StikPairFFI.xcframework"
       - name: Set Scheme
         id: scheme
         run: |

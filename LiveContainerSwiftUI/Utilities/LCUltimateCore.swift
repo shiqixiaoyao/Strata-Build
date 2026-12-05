@@ -1,0 +1,1026 @@
+//
+//  LCUltimateCore.swift
+//  LiveContainerSwiftUI
+//
+//  Core infrastructure for LiveContainer 3.8.14 Ultimate:
+//  - Edition feature flags (Performance / Ultimate / Ultimate-Debug)
+//  - Pairing file management & structural validation (zero secret logging)
+//  - Real host diagnostics & sanitized report exporter
+//  - Safe pre-launch launcher resource cleanup (never alters game quality/FPS)
+//  - Event-driven LocalDevVPN detection & instant resume coordinator (zero fixed waits)
+//
+
+import Darwin
+import Foundation
+import SwiftUI
+import UIKit
+
+// MARK: - Built-in Theme & ModHub Modules Manager (Zero-Flash Frame-0 Native Host)
+
+enum LCBuiltInModulesManager {
+    static let hostManagedKey = "LCUltimateBuiltInHostManaged"
+    static let animeThemeEnabledKey = "LCUltimateBuiltInAnimeThemeEnabled"
+    static let modHubEnabledKey = "LCUltimateBuiltInModHubEnabled"
+    static let themeModeDidChangeNotification = Notification.Name("LCUltimateBuiltInThemeModeDidChange")
+    static let modHubDidChangeNotification = Notification.Name("LCUltimateBuiltInModHubDidChange")
+
+    static var animeThemeDylibURL: URL? {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Frameworks/LCAnimeTheme.dylib")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static var modHubDylibURL: URL? {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Frameworks/LCModHub.dylib")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static var isAnimeThemeBundled: Bool { animeThemeDylibURL != nil }
+    static var isModHubBundled: Bool { modHubDylibURL != nil }
+    static var hasAnyBuiltInModule: Bool { isAnimeThemeBundled || isModHubBundled }
+
+    static var isAnimeThemeLoaded: Bool {
+        NSClassFromString("LCATLauncherViewController") != nil
+    }
+
+    static var isModHubLoaded: Bool {
+        NSClassFromString("LCMHHubViewController") != nil
+    }
+
+    static var isAnimeThemeEnabled: Bool {
+        get {
+            guard isAnimeThemeBundled else { return false }
+            let ud = UserDefaults.standard
+            if ud.object(forKey: animeThemeEnabledKey) == nil { return true }
+            return ud.bool(forKey: animeThemeEnabledKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: animeThemeEnabledKey)
+            if newValue {
+                loadAnimeThemeIfNeeded()
+            }
+            NotificationCenter.default.post(name: Notification.Name("com.lcanimetheme.settingsDidChange"), object: nil)
+            NotificationCenter.default.post(name: themeModeDidChangeNotification, object: nil)
+        }
+    }
+
+    static var isModHubEnabled: Bool {
+        get {
+            guard isModHubBundled else { return false }
+            let ud = UserDefaults.standard
+            if ud.object(forKey: modHubEnabledKey) == nil { return true }
+            return ud.bool(forKey: modHubEnabledKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: modHubEnabledKey)
+            if newValue {
+                loadModHubIfNeeded()
+            }
+            NotificationCenter.default.post(name: modHubDidChangeNotification, object: nil)
+        }
+    }
+
+    /// Synchronously loads bundled modules inside LiveContainerSwiftUIApp.init() BEFORE Frame 0 is rendered.
+    static func bootstrapIfBundled() {
+        guard hasAnyBuiltInModule else { return }
+        let ud = UserDefaults.standard
+        if isAnimeThemeBundled {
+            ud.set(true, forKey: hostManagedKey)
+            if ud.object(forKey: animeThemeEnabledKey) == nil {
+                ud.set(true, forKey: animeThemeEnabledKey)
+            }
+            if isAnimeThemeEnabled {
+                loadAnimeThemeIfNeeded()
+            }
+        }
+        if isModHubBundled {
+            if ud.object(forKey: modHubEnabledKey) == nil {
+                ud.set(true, forKey: modHubEnabledKey)
+            }
+            if isModHubEnabled {
+                loadModHubIfNeeded()
+            }
+        }
+    }
+
+    @discardableResult
+    static func loadAnimeThemeIfNeeded() -> Bool {
+        if isAnimeThemeLoaded { return true }
+        guard let url = animeThemeDylibURL else { return false }
+        let handle = dlopen(url.path, RTLD_NOW | RTLD_GLOBAL)
+        if handle == nil, let err = dlerror() {
+            NSLog("[LCUltimate] Failed to dlopen LCAnimeTheme.dylib: %s", err)
+            return false
+        }
+        return isAnimeThemeLoaded
+    }
+
+    @discardableResult
+    static func loadModHubIfNeeded() -> Bool {
+        if isModHubLoaded { return true }
+        guard let url = modHubDylibURL else { return false }
+        let handle = dlopen(url.path, RTLD_NOW | RTLD_GLOBAL)
+        if handle == nil, let err = dlerror() {
+            NSLog("[LCUltimate] Failed to dlopen LCModHub.dylib: %s", err)
+            return false
+        }
+        return isModHubLoaded
+    }
+}
+
+enum LCEditionInfo {
+#if LC_ENABLE_BUILTIN_STIKJIT
+    static let hasBuiltInStikJIT = true
+    static let stikJITVersion = "2.0.1"
+#else
+    static let hasBuiltInStikJIT = false
+    static let stikJITVersion = "未包含 (Performance 版)"
+#endif
+
+#if LC_ULTIMATE_DEBUG
+    static let isDebugEdition = true
+    static let editionName = "3.8.14 Ultimate Debug"
+#elseif LC_ENABLE_BUILTIN_STIKJIT
+    static let isDebugEdition = false
+    static let editionName = "3.8.14 Ultimate"
+#else
+    static let isDebugEdition = false
+    static let editionName = "3.8.14 Performance"
+#endif
+
+    static var defaultJITEnabler: JITEnablerType {
+#if LC_ENABLE_BUILTIN_STIKJIT
+        if #available(iOS 17.4, *) {
+            return .StikDebugBuiltIn
+        }
+        return .StikJIT
+#else
+        return .StikJIT
+#endif
+    }
+
+    static func ensureDefaultJITEnablerConfigured() {
+        let defaults = LCUtils.appGroupUserDefault
+        if defaults.object(forKey: "LCJITEnablerType") == nil {
+            defaults.set(defaultJITEnabler.rawValue, forKey: "LCJITEnablerType")
+        }
+#if !LC_ENABLE_BUILTIN_STIKJIT
+        let cur = defaults.integer(forKey: "LCJITEnablerType")
+        if cur == JITEnablerType.StikJITHeadless.rawValue || cur == JITEnablerType.StikDebugBuiltIn.rawValue {
+            defaults.set(JITEnablerType.StikJIT.rawValue, forKey: "LCJITEnablerType")
+        }
+#endif
+    }
+}
+
+// MARK: - Pairing File Management (Local Only, Zero Credential Logging)
+
+enum LCPairingFileKind: String {
+    case remotePairing = "RemotePairing (iOS 27 原生)"
+    case dual = "双格式 (RemotePairing + Lockdown)"
+    case lockdown = "Lockdown (旧版格式)"
+    case unknown = "未知格式"
+}
+
+struct LCPairingFileStatus {
+    let exists: Bool
+    let isValidPlist: Bool
+    let hasExpectedKeys: Bool
+    let kind: LCPairingFileKind
+    let sourceLabel: String
+    let activeURL: URL?
+    let sideStorePairingExists: Bool
+    let sideStorePreferredURL: URL?
+
+    var isReadyForBuiltInStikJIT: Bool {
+        exists && isValidPlist && (kind == .remotePairing || kind == .dual)
+    }
+
+    var summaryText: String {
+        guard exists else { return "未配置配对文件" }
+        if !isValidPlist { return "文件已损毁（非有效 Plist）" }
+        switch kind {
+        case .remotePairing:
+            return "有效 · RemotePairing（来源：\(sourceLabel)）"
+        case .dual:
+            return "有效 · 双格式（来源：\(sourceLabel)）"
+        case .lockdown:
+            return "旧版 Lockdown 格式（StikJIT 2.0.1 需 RemotePairing，请用下方本机自配对）"
+        case .unknown:
+            return "格式异常（缺少 RemotePairing 或配对证书字段）"
+        }
+    }
+}
+
+enum LCPairingFileManager {
+    static var stikJITDir: URL {
+        LCPath.docPath.appendingPathComponent("StikJIT", isDirectory: true)
+    }
+
+    static var stikJITPairingURL: URL {
+        stikJITDir.appendingPathComponent("pairingFile.plist")
+    }
+
+    static var sideStoreDocsDir: URL {
+        LCPath.docPath.appendingPathComponent("SideStore/Documents", isDirectory: true)
+    }
+
+    static var sideStoreRemoteRPURL: URL {
+        sideStoreDocsDir.appendingPathComponent("PairingFile_RemoteRP.plist")
+    }
+
+    static var sideStorePairingURL: URL {
+        sideStoreDocsDir.appendingPathComponent("ALTPairingFile.mobiledevicepairing")
+    }
+
+    static var sideStoreLockdownURL: URL {
+        sideStoreDocsDir.appendingPathComponent("PairingFile_Lockdown.plist")
+    }
+
+    static var ddiCacheDir: URL {
+        sideStoreDocsDir.appendingPathComponent("DMG", isDirectory: true)
+    }
+
+    private static func classify(plistDict dict: [String: Any]) -> (kind: LCPairingFileKind, validKeys: Bool) {
+        let keys = Set(dict.keys)
+        let isRP = keys.contains("private_key") && keys.contains("public_key") && keys.contains("identifier")
+        let hasLockdownCerts = keys.contains("HostCertificate") || keys.contains("DeviceCertificate") || keys.contains("RootCertificate")
+        let hasLockdownID = keys.contains("HostID") || keys.contains("UDID") || keys.contains("SystemBUID")
+        let isLockdown = hasLockdownCerts && hasLockdownID
+
+        if isRP && isLockdown {
+            return (.dual, true)
+        }
+        if isRP {
+            return (.remotePairing, true)
+        }
+        if isLockdown {
+            return (.lockdown, true)
+        }
+        return (.unknown, false)
+    }
+
+    private static func allSideStoreCandidates() -> [(url: URL, label: String)] {
+        let fm = FileManager.default
+        var list: [(URL, String)] = [
+            (sideStoreRemoteRPURL, "内置 SideStore (RemoteRP)"),
+            (sideStorePairingURL, "内置 SideStore (ALTPairingFile)"),
+            (sideStoreLockdownURL, "内置 SideStore (Lockdown)"),
+        ]
+        if let items = try? fm.contentsOfDirectory(atPath: sideStoreDocsDir.path) {
+            for name in items.sorted() {
+                if name.hasSuffix("_RPPairing.plist") || name.hasSuffix(".mobiledevicepairing") {
+                    let url = sideStoreDocsDir.appendingPathComponent(name)
+                    if !list.contains(where: { $0.0.path == url.path }) {
+                        list.append((url, "内置 SideStore (\(name))"))
+                    }
+                }
+            }
+        }
+        return list.filter { fm.fileExists(atPath: $0.0.path) }
+    }
+
+    private static func inspectSingle(url: URL, label: String) -> (isValidPlist: Bool, kind: LCPairingFileKind, validKeys: Bool) {
+        guard let data = try? Data(contentsOf: url), !data.isEmpty,
+              let plistObj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let dict = plistObj as? [String: Any] else {
+            return (false, .unknown, false)
+        }
+        let classified = classify(plistDict: dict)
+        return (true, classified.kind, classified.validKeys)
+    }
+
+    static func inspectStatus() -> LCPairingFileStatus {
+        let fm = FileManager.default
+        let ssCandidates = allSideStoreCandidates()
+
+        // Pick best SideStore candidate (preferring RemotePairing over Lockdown)
+        var bestSS: (url: URL, label: String, validPlist: Bool, kind: LCPairingFileKind, validKeys: Bool)? = nil
+        for item in ssCandidates {
+            let res = inspectSingle(url: item.url, label: item.label)
+            if res.kind == .remotePairing || res.kind == .dual {
+                bestSS = (item.url, item.label, res.isValidPlist, res.kind, res.validKeys)
+                break
+            }
+            if bestSS == nil {
+                bestSS = (item.url, item.label, res.isValidPlist, res.kind, res.validKeys)
+            }
+        }
+
+        var orderedCandidates: [(url: URL, label: String)] = []
+        if fm.fileExists(atPath: stikJITPairingURL.path) {
+            orderedCandidates.append((stikJITPairingURL, "Documents/StikJIT/pairingFile.plist"))
+        }
+        orderedCandidates.append(contentsOf: ssCandidates)
+
+        guard !orderedCandidates.isEmpty else {
+            return LCPairingFileStatus(
+                exists: false,
+                isValidPlist: false,
+                hasExpectedKeys: false,
+                kind: .unknown,
+                sourceLabel: "无",
+                activeURL: nil,
+                sideStorePairingExists: bestSS != nil,
+                sideStorePreferredURL: bestSS?.url
+            )
+        }
+
+        // Strongly prefer any valid RemotePairing / dual file across StikJIT & SideStore locations
+        var fallback: (url: URL, label: String, validPlist: Bool, kind: LCPairingFileKind, validKeys: Bool)? = nil
+        for item in orderedCandidates {
+            let res = inspectSingle(url: item.url, label: item.label)
+            if res.isValidPlist && (res.kind == .remotePairing || res.kind == .dual) {
+                return LCPairingFileStatus(
+                    exists: true,
+                    isValidPlist: true,
+                    hasExpectedKeys: true,
+                    kind: res.kind,
+                    sourceLabel: item.label,
+                    activeURL: item.url,
+                    sideStorePairingExists: bestSS != nil,
+                    sideStorePreferredURL: bestSS?.url
+                )
+            }
+            if fallback == nil {
+                fallback = (item.url, item.label, res.isValidPlist, res.kind, res.validKeys)
+            }
+        }
+
+        let chosen = fallback!
+        return LCPairingFileStatus(
+            exists: true,
+            isValidPlist: chosen.validPlist,
+            hasExpectedKeys: chosen.validKeys,
+            kind: chosen.kind,
+            sourceLabel: chosen.label,
+            activeURL: chosen.url,
+            sideStorePairingExists: bestSS != nil,
+            sideStorePreferredURL: bestSS?.url
+        )
+    }
+
+    @discardableResult
+    static func savePairingData(_ data: Data, alsoSyncToSideStore: Bool = false) throws -> LCPairingFileKind {
+        guard !data.isEmpty,
+              let plistObj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let dict = plistObj as? [String: Any] else {
+            throw NSError(
+                domain: "LCPairingFileManager",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "所选文件不是有效的 Plist 配对文件（.plist / .mobiledevicepairing）。"]
+            )
+        }
+        let classified = classify(plistDict: dict)
+        guard classified.validKeys else {
+            throw NSError(
+                domain: "LCPairingFileManager",
+                code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "配对文件缺少有效字段（需要 RemotePairing 的 private_key/public_key/identifier，或 Lockdown 证书字段）。"]
+            )
+        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: stikJITDir, withIntermediateDirectories: true)
+        try data.write(to: stikJITPairingURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+
+        if alsoSyncToSideStore && (classified.kind == .remotePairing || classified.kind == .dual) {
+            try fm.createDirectory(at: sideStoreDocsDir, withIntermediateDirectories: true)
+            try data.write(to: sideStoreRemoteRPURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        invalidateReadinessCache()
+        return classified.kind
+    }
+
+    @discardableResult
+    static func importPairingFile(from pickedURL: URL) throws -> LCPairingFileKind {
+        let accessed = pickedURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { pickedURL.stopAccessingSecurityScopedResource() }
+        }
+        let data = try Data(contentsOf: pickedURL)
+        return try savePairingData(data, alsoSyncToSideStore: false)
+    }
+
+    @discardableResult
+    static func copyFromBuiltInSideStore() throws -> LCPairingFileKind {
+        let status = inspectStatus()
+        guard let srcURL = status.sideStorePreferredURL,
+              FileManager.default.fileExists(atPath: srcURL.path) else {
+            throw NSError(
+                domain: "LCPairingFileManager",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "未找到内置 SideStore 配对文件，请先使用「iOS 27 本机无线自配对」或手动导入。"]
+            )
+        }
+        let data = try Data(contentsOf: srcURL)
+        return try savePairingData(data, alsoSyncToSideStore: false)
+    }
+
+    static func removeStikJITPairingFile() throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: stikJITPairingURL.path) {
+            try fm.removeItem(at: stikJITPairingURL)
+        }
+        invalidateReadinessCache()
+    }
+
+    static func invalidateReadinessCache() {
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCUltimateLastJITDiagnostic")
+    }
+}
+
+// MARK: - Safe Launcher Resource Optimizer (Never Alters Guest Quality / Resolution / FPS)
+
+enum LCPerformanceOptimizer {
+    private static let autoReleaseKey = "LCUltimateAutoReleaseBeforeLaunch"
+
+    static var isAutoReleaseBeforeLaunchEnabled: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: autoReleaseKey) == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: autoReleaseKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: autoReleaseKey)
+        }
+    }
+
+    /// Safely releases launcher-only in-memory caches immediately before handing off to a guest app.
+    /// Does not modify guest game rendering, resolution, textures, FPS, or user-enabled tweaks.
+    @discardableResult
+    static func releaseLauncherResources(clearTemporaryFiles: Bool = false) -> (beforeBytes: UInt64, afterBytes: UInt64) {
+        let before = currentFootprintBytes()
+
+        // 1. Release shared in-memory URLCache responses (keeps persistent containers intact)
+        URLCache.shared.memoryCapacity = 0
+        URLCache.shared.removeAllCachedResponses()
+        URLCache.shared.memoryCapacity = 4 * 1024 * 1024
+
+        // 2. Release decoded UIImage icon bitmaps cached by launcher app list models
+        // Hot pre-launch path only frees RAM bitmaps (zero disk I/O); manual cleanup also purges disk icon caches.
+        let model = DataManager.shared.model
+        for app in model.apps {
+            if clearTemporaryFiles {
+                app.appInfo.clearIconCache()
+            } else {
+                app.appInfo.cachedIcon = nil
+                app.appInfo.cachedIconDark = nil
+            }
+        }
+        for app in model.hiddenApps {
+            if clearTemporaryFiles {
+                app.appInfo.clearIconCache()
+            } else {
+                app.appInfo.cachedIcon = nil
+                app.appInfo.cachedIconDark = nil
+            }
+        }
+
+        // 3. Optionally clear orphaned files inside launcher tmp/ (never touches Documents/Applications/Data/Tweaks/SideStore/StikJIT)
+        if clearTemporaryFiles {
+            let fm = FileManager.default
+            let tmpDir = fm.temporaryDirectory
+            if let items = try? fm.contentsOfDirectory(at: tmpDir, includingPropertiesForKeys: nil) {
+                for url in items {
+                    // Preserve Inbox symlinks and active lock files
+                    if url.lastPathComponent.hasSuffix("-Inbox") { continue }
+                    try? fm.removeItem(at: url)
+                }
+            }
+        }
+
+        let after = currentFootprintBytes()
+#if LC_ULTIMATE_DEBUG
+        NSLog("[LCUltimate] releaseLauncherResources footprint: %llu -> %llu bytes", before, after)
+#endif
+        return (before, after)
+    }
+
+    static func prepareForGuestLaunchIfEnabled() {
+        guard isAutoReleaseBeforeLaunchEnabled else { return }
+        releaseLauncherResources(clearTemporaryFiles: false)
+    }
+
+    static func currentFootprintBytes() -> UInt64 {
+        let dict = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
+        return (dict?["footprintBytes"] as? NSNumber)?.uint64Value ?? 0
+    }
+
+    /// Normalizes a per-game JIT script setting into Base64 script data suitable for external
+    /// StikDebug / StosDebug URL schemes, while letting Built-in StikJIT/StikDebug use native script paths.
+    static func externalJITScriptData(from raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty, trimmed != "auto" else {
+            return nil
+        }
+        if trimmed == "/Frameworks/StikJIT.framework/universal.js" || trimmed == "universal.js" || trimmed == "universal" {
+            return LCUtils.base64EncodedUniversalJITScript()
+        }
+        let bundledMap: [String: String] = [
+            "/Frameworks/StikJIT.framework/legacy.js": "Frameworks/StikJIT.framework/legacy.js",
+            "legacy.js": "Frameworks/StikJIT.framework/legacy.js",
+            "legacy": "Frameworks/StikJIT.framework/legacy.js",
+            "/Geode.js": "Geode.js",
+            "Geode.js": "Geode.js",
+            "Geode": "Geode.js",
+            "/maciOS.js": "maciOS.js",
+            "maciOS.js": "maciOS.js",
+            "maciOS": "maciOS.js",
+        ]
+        if let relPath = bundledMap[trimmed] {
+            let fileURL = Bundle.main.bundleURL.appendingPathComponent(relPath)
+            if let data = try? Data(contentsOf: fileURL), !data.isEmpty {
+                return data.base64EncodedString()
+            }
+            return nil
+        }
+        return trimmed
+    }
+}
+
+// MARK: - Loopback-First Policy & Event-Driven LocalDevVPN Fallback Coordinator (Zero Fixed Delays)
+
+enum LCLoopbackPolicy: Int, CaseIterable, Identifiable {
+    case autoLoopbackFirst = 0
+    case proxyLoopbackOnly = 1
+    case localDevVPNOnly = 2
+
+    var id: Int { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .autoLoopbackFirst:
+            return "自动：本地回环优先，LocalDevVPN 兜底（推荐）"
+        case .proxyLoopbackOnly:
+            return "仅代理本地回环（绝不切换 LocalDevVPN）"
+        case .localDevVPNOnly:
+            return "仅 LocalDevVPN（经典模式）"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .autoLoopbackFirst: return "本地回环优先 + LocalDevVPN 兜底"
+        case .proxyLoopbackOnly: return "仅代理本地回环（不切 VPN）"
+        case .localDevVPNOnly: return "仅 LocalDevVPN"
+        }
+    }
+
+    static let storageKey = "LCUltimateLoopbackPolicy"
+    static let sideStoreAutoCheckKey = "LCUltimateSideStoreAutoCheckLoopback"
+
+    static var current: LCLoopbackPolicy {
+        get {
+            let defaults = LCUtils.appGroupUserDefault
+            guard defaults.object(forKey: storageKey) != nil else {
+                return .autoLoopbackFirst
+            }
+            return LCLoopbackPolicy(rawValue: defaults.integer(forKey: storageKey)) ?? .autoLoopbackFirst
+        }
+        set {
+            LCUtils.appGroupUserDefault.set(newValue.rawValue, forKey: storageKey)
+        }
+    }
+
+    static var isSideStoreAutoCheckEnabled: Bool {
+        get {
+            let defaults = LCUtils.appGroupUserDefault
+            if defaults.object(forKey: sideStoreAutoCheckKey) == nil {
+                return true
+            }
+            return defaults.bool(forKey: sideStoreAutoCheckKey)
+        }
+        set {
+            LCUtils.appGroupUserDefault.set(newValue, forKey: sideStoreAutoCheckKey)
+        }
+    }
+}
+
+struct LCLoopbackProbeResult {
+    let isReachable: Bool
+    let udpOK: Bool
+    let tcpLockdownOK: Bool
+    let source: String // "localdevvpn" | "proxy_loopback" | "other_vpn_no_loopback" | "none"
+    let interfaceName: String
+    let localIP: String
+    let anyUtunActive: Bool
+
+    var isProxyLoopback: Bool {
+        isReachable && source == "proxy_loopback"
+    }
+
+    var isLocalDevVPN: Bool {
+        isReachable && source == "localdevvpn"
+    }
+
+    var protocolSummary: String {
+        if udpOK && tcpLockdownOK { return "UDP + TCP lockdownd 均已通" }
+        if tcpLockdownOK { return "TCP lockdownd 已通" }
+        if udpOK { return "UDP 回环已通" }
+        return "UDP / TCP 均未通"
+    }
+
+    var summaryText: String {
+        let ifacePart = interfaceName.isEmpty ? "" : interfaceName
+        let ipPart: String
+        if !ifacePart.isEmpty && !localIP.isEmpty {
+            ipPart = "\(ifacePart) / \(localIP)"
+        } else {
+            ipPart = !ifacePart.isEmpty ? ifacePart : localIP
+        }
+
+        switch source {
+        case "proxy_loopback":
+            return ipPart.isEmpty ? "代理本地回环已通（\(protocolSummary)）" : "代理本地回环已通（\(ipPart)，\(protocolSummary)）"
+        case "localdevvpn":
+            return ipPart.isEmpty ? "LocalDevVPN 已连接（\(protocolSummary)）" : "LocalDevVPN 已连接（\(ipPart)，\(protocolSummary)）"
+        case "other_vpn_no_loopback":
+            return ipPart.isEmpty ? "检测到代理/VPN，但 10.7.0.1 回环未通" : "检测到代理/VPN（\(ipPart)），但 10.7.0.1 回环未通"
+        default:
+            return "未检测到 10.7.0.1 本地回环"
+        }
+    }
+
+    static func from(vpnDict: [String: Any]) -> LCLoopbackProbeResult {
+        let reachable = (vpnDict["loopbackVerified"] as? Bool) ?? (vpnDict["localDevVPNActive"] as? Bool) ?? false
+        let udpOK = (vpnDict["udpLoopbackVerified"] as? Bool) ?? false
+        let tcpOK = (vpnDict["tcpLockdownVerified"] as? Bool) ?? false
+        let source = (vpnDict["loopbackSource"] as? String) ?? (reachable ? "localdevvpn" : "none")
+        let iface = (vpnDict["interfaceName"] as? String) ?? ""
+        let routeIP = (vpnDict["routeLocalIP"] as? String) ?? ""
+        let matchedIP = (vpnDict["matchedLocalIP"] as? String) ?? ""
+        let anyUtun = (vpnDict["anyUtunActive"] as? Bool) ?? false
+        return LCLoopbackProbeResult(
+            isReachable: reachable,
+            udpOK: udpOK,
+            tcpLockdownOK: tcpOK,
+            source: source,
+            interfaceName: iface,
+            localIP: routeIP.isEmpty ? matchedIP : routeIP,
+            anyUtunActive: anyUtun
+        )
+    }
+}
+
+@MainActor
+final class LCLocalDevVPNCoordinator: ObservableObject {
+    static let shared = LCLocalDevVPNCoordinator()
+
+    @Published var pendingClassicMode: UInt?
+    @Published var pendingSideStoreURL: String?
+    @Published var pendingResumeMessage: String?
+
+    var isLocalDevVPNInstalled: Bool {
+        guard let url = URL(string: "localdevvpn://") else { return false }
+        return UIApplication.shared.canOpenURL(url)
+    }
+
+    var isStikDebugInstalled: Bool {
+        let candidates = ["stikdebug://", "stikjit://"]
+        return candidates.contains { s in
+            guard let u = URL(string: s) else { return false }
+            return UIApplication.shared.canOpenURL(u)
+        }
+    }
+
+    nonisolated static func probeLoopbackAsync() async -> LCLoopbackProbeResult {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let info = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
+                let vpn = (info?["vpn"] as? [String: Any]) ?? [:]
+                continuation.resume(returning: LCLoopbackProbeResult.from(vpnDict: vpn))
+            }
+        }
+    }
+
+    nonisolated static func checkTunnelActiveAsync() async -> Bool {
+        let probe = await probeLoopbackAsync()
+        return probe.isReachable
+    }
+
+    func isLocalDevVPNTunnelActive() -> Bool {
+        let info = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
+        let vpn = (info?["vpn"] as? [String: Any]) ?? [:]
+        return LCLoopbackProbeResult.from(vpnDict: vpn).isReachable
+    }
+
+    func clearPendingLaunch() {
+        pendingClassicMode = nil
+        pendingSideStoreURL = nil
+        pendingResumeMessage = nil
+    }
+
+    /// Invokes LocalDevVPN's official URL scheme with callback back to LiveContainer (for JIT game launch).
+    /// Does not add any fixed sleep; resumes immediately when iOS returns control to LiveContainer.
+    func requestConnectLocalDevVPN(resumeClassicMode: UInt? = nil) -> Bool {
+        let scheme = LCUtils.appUrlScheme() ?? "livecontainer"
+        guard let url = URL(string: "localdevvpn://enable?scheme=\(scheme)") else {
+            return false
+        }
+        guard UIApplication.shared.canOpenURL(url) else {
+            return false
+        }
+        pendingSideStoreURL = nil
+        if let resumeClassicMode {
+            pendingClassicMode = resumeClassicMode
+            pendingResumeMessage = "等待 LocalDevVPN 连接完成后立即启动游戏..."
+        }
+        UIApplication.shared.open(url)
+        return true
+    }
+
+    /// Invokes LocalDevVPN as fallback before launching Built-in SideStore (e.g. one-tap refreshAll).
+    /// Immediately opens Built-in SideStore once LocalDevVPN redirects back to LiveContainer.
+    func requestConnectLocalDevVPN(resumeSideStoreURL: String) -> Bool {
+        let scheme = LCUtils.appUrlScheme() ?? "livecontainer"
+        guard let url = URL(string: "localdevvpn://enable?scheme=\(scheme)") else {
+            return false
+        }
+        guard UIApplication.shared.canOpenURL(url) else {
+            return false
+        }
+        pendingClassicMode = nil
+        pendingSideStoreURL = resumeSideStoreURL
+        pendingResumeMessage = resumeSideStoreURL.isEmpty
+            ? "等待 LocalDevVPN 连接完成后立即打开内置 SideStore..."
+            : "等待 LocalDevVPN 连接完成后自动进入 SideStore 并一键刷新..."
+        UIApplication.shared.open(url)
+        return true
+    }
+
+    /// Called immediately on scene activation / callback URL; zero fixed delay.
+    func resumePendingLaunchIfReady(requireActiveTunnel: Bool = false) {
+        if let sideStoreURL = pendingSideStoreURL {
+            if !requireActiveTunnel {
+                clearPendingLaunch()
+                LCUtils.openSideStore(urlStr: sideStoreURL.isEmpty ? nil : sideStoreURL)
+                return
+            }
+            Task { @MainActor in
+                let probe = await Self.probeLoopbackAsync()
+                guard probe.isReachable, let url = self.pendingSideStoreURL else { return }
+                self.clearPendingLaunch()
+                LCUtils.openSideStore(urlStr: url.isEmpty ? nil : url)
+            }
+            return
+        }
+
+        guard let classicMode = pendingClassicMode else { return }
+        if !requireActiveTunnel {
+            clearPendingLaunch()
+            LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
+            LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
+            return
+        }
+        Task { @MainActor in
+            let probe = await Self.probeLoopbackAsync()
+            guard probe.isReachable, let mode = self.pendingClassicMode else { return }
+            self.clearPendingLaunch()
+            LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
+            LCSharedUtils.launchToGuestApp(withClassicMode: mode)
+        }
+    }
+}
+
+// MARK: - Real Host Diagnostics & Sanitized Report Builder
+
+struct LCUltimateDiagnosticSnapshot {
+    let editionName: String
+    let appVersion: String
+    let bundleID: String
+    let iosVersion: String
+    let physicalMemoryBytes: UInt64
+    let footprintBytes: UInt64
+    let peakFootprintBytes: UInt64
+    let availableMemoryBytes: UInt64
+    let estimatedJetsamLimitBytes: UInt64
+    let thermalState: ProcessInfo.ThermalState
+
+    // Layer 1: Binary/runtime code-signature entitlements via SecTask
+    let signedGetTaskAllow: Bool
+    let signedIncreasedMemory: Bool
+    let signedExtendedVA: Bool
+    let signedIncreasedDebugMemory: Bool
+
+    // Layer 2: Provisioning profile (embedded.mobileprovision) actual portal authorizations
+    let profileStatus: String
+    let profileGetTaskAllow: Bool
+    let profileIncreasedMemory: Bool
+    let profileExtendedVA: Bool
+    let profileIncreasedDebugMemory: Bool
+
+    // Game Mode & ProMotion
+    let lsSupportsGameMode: Bool
+    let gcSupportsGameMode: Bool
+    let appCategoryType: String
+    let caDisableMinFrameDuration: Bool
+    let maxScreenFPS: Int
+
+    // JIT & Helper
+    let currentJITEnabler: JITEnablerType
+    let stikJITVersion: String
+    let builtInStikJITCompiled: Bool
+    let csDebugged: Bool
+    let helperAvailable: Bool
+    let helperBundleID: String
+    let vpnTunnelActive: Bool
+    let vpnAnyUtunActive: Bool
+    let vpnInterfaceName: String
+    let loopbackProbe: LCLoopbackProbeResult
+    let loopbackPolicy: LCLoopbackPolicy
+    let localDevVPNInstalled: Bool
+    let stikDebugInstalled: Bool
+    let pairingStatus: LCPairingFileStatus
+    let ddiCachedFilesCount: Int
+    let txmState: String
+    let lastJITSuccess: Bool?
+    let lastJITStage: String
+    let lastJITError: String
+    let lastJITDDIMounted: Bool?
+    let lastJITTimestamp: Date?
+    let lastJITLogs: [String]
+
+    static func capture() -> LCUltimateDiagnosticSnapshot {
+        let raw = (NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]) ?? [:]
+        let signed = (raw["signedEntitlements"] as? [String: Any]) ?? [:]
+        let profile = (raw["profileEntitlements"] as? [String: Any]) ?? [:]
+        let info = (raw["infoPlist"] as? [String: Any]) ?? [:]
+        let vpn = (raw["vpn"] as? [String: Any]) ?? [:]
+
+        let defaults = LCUtils.appGroupUserDefault
+        let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
+            ? defaults.integer(forKey: "LCJITEnablerType")
+            : LCEditionInfo.defaultJITEnabler.rawValue
+        let enabler = JITEnablerType(rawValue: rawEnabler) ?? LCEditionInfo.defaultJITEnabler
+
+        let lastDiag = (defaults.dictionary(forKey: "LCUltimateLastJITDiagnostic")) ?? [:]
+        let lastSuccess: Bool? = (lastDiag["success"] as? NSNumber)?.boolValue
+        let lastDDIMounted: Bool? = (lastDiag["ddiMounted"] as? NSNumber)?.boolValue
+        let lastStage = (lastDiag["stage"] as? String) ?? "尚无记录"
+        let lastError = (lastDiag["error"] as? String) ?? ""
+        let txmState = (lastDiag["txmState"] as? String) ?? (LCUtils.isTXMScriptRequired() ? "present" : "unknown")
+        let lastLogs = (lastDiag["logs"] as? [String]) ?? []
+        let lastTS: Date?
+        if let ts = (lastDiag["timestamp"] as? NSNumber)?.doubleValue, ts > 0 {
+            lastTS = Date(timeIntervalSince1970: ts)
+        } else {
+            lastTS = nil
+        }
+
+        // Count cached DDI files in SideStore/Documents/DMG
+        let ddiDir = LCPairingFileManager.ddiCacheDir
+        let ddiFiles = (try? FileManager.default.contentsOfDirectory(atPath: ddiDir.path)) ?? []
+        let ddiCount = ddiFiles.filter { !$0.hasPrefix(".") }.count
+
+        let localDevInstalled = URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
+        let stikDebugInstalled = ["stikdebug://", "stikjit://"].contains { s in
+            URL(string: s).map { UIApplication.shared.canOpenURL($0) } ?? false
+        }
+
+        let thermalRaw = (raw["thermalState"] as? Int) ?? ProcessInfo.processInfo.thermalState.rawValue
+        let thermal = ProcessInfo.ThermalState(rawValue: thermalRaw) ?? .nominal
+
+        let probe = LCLoopbackProbeResult.from(vpnDict: vpn)
+        let loopbackPolicy = LCLoopbackPolicy.current
+
+        return LCUltimateDiagnosticSnapshot(
+            editionName: LCEditionInfo.editionName,
+            appVersion: (info["CFBundleShortVersionString"] as? String) ?? "3.8.14",
+            bundleID: (info["CFBundleIdentifier"] as? String) ?? "",
+            iosVersion: "\(UIDevice.current.systemVersion) (\(UIDevice.current.buildVersion ?? "unknown"))",
+            physicalMemoryBytes: (raw["physicalMemoryBytes"] as? NSNumber)?.uint64Value ?? ProcessInfo.processInfo.physicalMemory,
+            footprintBytes: (raw["footprintBytes"] as? NSNumber)?.uint64Value ?? 0,
+            peakFootprintBytes: (raw["peakFootprintBytes"] as? NSNumber)?.uint64Value ?? 0,
+            availableMemoryBytes: (raw["availableMemoryBytes"] as? NSNumber)?.uint64Value ?? 0,
+            estimatedJetsamLimitBytes: (raw["estimatedJetsamLimitBytes"] as? NSNumber)?.uint64Value ?? 0,
+            thermalState: thermal,
+            signedGetTaskAllow: (signed["getTaskAllow"] as? Bool) ?? false,
+            signedIncreasedMemory: (signed["increasedMemoryLimit"] as? Bool) ?? false,
+            signedExtendedVA: (signed["extendedVirtualAddressing"] as? Bool) ?? false,
+            signedIncreasedDebugMemory: (signed["increasedDebuggingMemoryLimit"] as? Bool) ?? false,
+            profileStatus: (profile["status"] as? String) ?? "unknown",
+            profileGetTaskAllow: (profile["getTaskAllow"] as? Bool) ?? false,
+            profileIncreasedMemory: (profile["increasedMemoryLimit"] as? Bool) ?? false,
+            profileExtendedVA: (profile["extendedVirtualAddressing"] as? Bool) ?? false,
+            profileIncreasedDebugMemory: (profile["increasedDebuggingMemoryLimit"] as? Bool) ?? false,
+            lsSupportsGameMode: (info["LSSupportsGameMode"] as? Bool) ?? false,
+            gcSupportsGameMode: (info["GCSupportsGameMode"] as? Bool) ?? false,
+            appCategoryType: (info["LSApplicationCategoryType"] as? String) ?? "",
+            caDisableMinFrameDuration: (info["CADisableMinimumFrameDurationOnPhone"] as? Bool) ?? false,
+            maxScreenFPS: UIScreen.main.maximumFramesPerSecond,
+            currentJITEnabler: enabler,
+            stikJITVersion: (raw["stikJITVersion"] as? String) ?? LCEditionInfo.stikJITVersion,
+            builtInStikJITCompiled: (raw["builtInStikJITCompiled"] as? Bool) ?? LCEditionInfo.hasBuiltInStikJIT,
+            csDebugged: (raw["csDebugged"] as? Bool) ?? false,
+            helperAvailable: (raw["helperAvailable"] as? Bool) ?? false,
+            helperBundleID: (raw["helperBundleID"] as? String) ?? "",
+            vpnTunnelActive: probe.isReachable,
+            vpnAnyUtunActive: probe.anyUtunActive,
+            vpnInterfaceName: probe.interfaceName,
+            loopbackProbe: probe,
+            loopbackPolicy: loopbackPolicy,
+            localDevVPNInstalled: localDevInstalled,
+            stikDebugInstalled: stikDebugInstalled,
+            pairingStatus: LCPairingFileManager.inspectStatus(),
+            ddiCachedFilesCount: ddiCount,
+            txmState: txmState,
+            lastJITSuccess: lastSuccess,
+            lastJITStage: lastStage,
+            lastJITError: lastError,
+            lastJITDDIMounted: lastDDIMounted,
+            lastJITTimestamp: lastTS,
+            lastJITLogs: lastLogs
+        )
+    }
+
+    static func formatBytes(_ bytes: UInt64) -> String {
+        if bytes == 0 { return "未知" }
+        let gb = Double(bytes) / 1_073_741_824.0
+        if gb >= 1.0 {
+            return String(format: "%.2f GB", gb)
+        }
+        let mb = Double(bytes) / 1_048_576.0
+        return String(format: "%.1f MB", mb)
+    }
+
+    var thermalLabel: String {
+        switch thermalState {
+        case .nominal: return "正常 (Nominal)"
+        case .fair: return "轻度升温 (Fair)"
+        case .serious: return "较热 (Serious)"
+        case .critical: return "严重过热降频 (Critical)"
+        @unknown default: return "未知"
+        }
+    }
+
+    var txmLabel: String {
+        switch txmState {
+        case "present": return "Present (存在 TXM/SPTM，需脚本)"
+        case "not_present": return "Not Present (无 TXM)"
+        default: return "Unknown (未知，请执行检测)"
+        }
+    }
+
+    func sanitizedReportText() -> String {
+        // Redact Team ID suffix from bundle identifiers if present
+        func redactBundleID(_ bid: String) -> String {
+            let parts = bid.split(separator: ".")
+            if parts.count >= 4 {
+                return parts.prefix(3).joined(separator: ".") + ".[TEAM_REDACTED]"
+            }
+            return bid.isEmpty ? "unknown" : bid
+        }
+
+        let fmt = ISO8601DateFormatter()
+        let ts = fmt.string(from: Date())
+        let lastRunStr = lastJITTimestamp.map { fmt.string(from: $0) } ?? "none"
+        let profileNote = profileStatus == "present" ? "已读取 embedded.mobileprovision" : "无法读取(\(profileStatus))"
+
+        var lines: [String] = [
+            "=== LiveContainer Ultimate 脱敏诊断报告 ===",
+            "生成时间: \(ts)",
+            "构建版本: \(editionName) (App \(appVersion))",
+            "Bundle ID (脱敏): \(redactBundleID(bundleID))",
+            "系统版本: iOS \(iosVersion)",
+            "",
+            "[内存与性能]",
+            "设备物理内存: \(Self.formatBytes(physicalMemoryBytes))",
+            "当前进程占用 (phys_footprint): \(Self.formatBytes(footprintBytes))",
+            "当前进程峰值 (peak): \(Self.formatBytes(peakFootprintBytes))",
+            "当前剩余可用内存 (os_proc_available_memory): \(Self.formatBytes(availableMemoryBytes))",
+            "实测 Jetsam 可用总额估算: \(Self.formatBytes(estimatedJetsamLimitBytes))",
+            "温控状态: \(thermalLabel)",
+            "Game Mode (LS/GC/Category): \(lsSupportsGameMode) / \(gcSupportsGameMode) / \(appCategoryType)",
+            "ProMotion (CADisableMinFrameDuration / Screen Max FPS): \(caDisableMinFrameDuration) / \(maxScreenFPS) Hz",
+            "",
+            "[权限三层核对 — 绝不将配置值等同于系统生效]",
+            "描述文件状态: \(profileNote)",
+            "get-task-allow: 签名=\(signedGetTaskAllow) | 描述文件=\(profileStatus == "present" ? String(profileGetTaskAllow) : "未知")",
+            "increased-memory-limit: 签名=\(signedIncreasedMemory) | 描述文件=\(profileStatus == "present" ? String(profileIncreasedMemory) : "未知")",
+            "extended-virtual-addressing: 签名=\(signedExtendedVA) | 描述文件=\(profileStatus == "present" ? String(profileExtendedVA) : "未知")",
+            "increased-debugging-memory-limit: 签名=\(signedIncreasedDebugMemory) | 描述文件=\(profileStatus == "present" ? String(profileIncreasedDebugMemory) : "未知")",
+            "",
+            "[JIT 与辅助进程]",
+            "当前 JIT 引擎: \(currentJITEnabler.displayName)",
+            "内置 StikJIT 支持: \(builtInStikJITCompiled) (版本: \(stikJITVersion))",
+            "当前进程 CS_DEBUGGED: \(csDebugged)",
+            "TXM/SPTM: \(txmLabel)",
+            "本地回环策略: \(loopbackPolicy.shortName) | SideStore 自动检测=\(LCLoopbackPolicy.isSideStoreAutoCheckEnabled)",
+            "10.7.0.1 本地回环检测: \(loopbackProbe.summaryText) | source=\(loopbackProbe.source) | UDP=\(loopbackProbe.udpOK) | TCP_lockdownd=\(loopbackProbe.tcpLockdownOK) | LocalDevVPN已安装=\(localDevVPNInstalled)",
+            "外置 StikDebug 已安装: \(stikDebugInstalled)",
+            "配对文件状态: \(pairingStatus.summaryText) (内容已脱敏，未导出)",
+            "DDI 本地缓存文件数: \(ddiCachedFilesCount) | 最近挂载状态: \(lastJITDDIMounted.map { $0 ? "已挂载" : "未挂载/未知" } ?? "未知")",
+            "辅助进程 LiveProcess: \(helperAvailable ? "可用" : "缺失")",
+            "最近一次 JIT 检查/启动时间: \(lastRunStr)",
+            "最近一次结果: \(lastJITSuccess.map { $0 ? "成功" : "失败" } ?? "尚无记录") | 阶段: \(lastJITStage)",
+        ]
+        if !lastJITError.isEmpty {
+            lines.append("最近一次错误: \(lastJITError)")
+        }
+        if !lastJITLogs.isEmpty {
+            lines.append("")
+            lines.append("[最近一次脱敏阶段日志]")
+            lines.append(contentsOf: lastJITLogs)
+        }
+        return lines.joined(separator: "\n")
+    }
+}
