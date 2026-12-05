@@ -42,7 +42,7 @@ jobs:
           if ! command -v cargo >/dev/null 2>&1; then
             curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal
           fi
-          source "$HOME/.cargo/env"
+          [ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
           rustup target add aarch64-apple-ios
           bash StikPairFFI/build_xcframework.sh "$PWD/Dependencies/StikPairFFI.xcframework"
       - name: Set Scheme
