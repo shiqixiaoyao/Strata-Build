@@ -210,8 +210,15 @@ cp ./.github/sidelc/LCAppInfo.plist ./Payload/LiveContainer.app/Frameworks/SideS
 # --- 商店自己的 bundle 也放一份中文表 ----------------------------------------
 # 商店里有一部分文案按 Bundle(for:) 查，主程序表覆盖不到，和 v19 一样两边都放。
 SS_FW=./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework
+mkdir -p "$SS_FW/zh-Hans.lproj"
+# Native ibtool-compiled zh-Hans storyboards/XIBs from the Strata resource tree.
+# UIKit loads these before any runtime swizzle, so Settings/tab-bar text is translated
+# at nib load time instead of being patched after viewDidAppear.
+if [ -d ./Resources/SideStoreZhHansCompiled ]; then
+  cp -R ./Resources/SideStoreZhHansCompiled/. "$SS_FW/zh-Hans.lproj/"
+  echo "SideStore native zh-Hans resources: $(find "$SS_FW/zh-Hans.lproj" -type f | wc -l | tr -d ' ') files"
+fi
 if [ -d ./Payload/LiveContainer.app/zh-Hans.lproj ]; then
-  mkdir -p "$SS_FW/zh-Hans.lproj"
   cp ./Payload/LiveContainer.app/zh-Hans.lproj/Localizable.strings "$SS_FW/zh-Hans.lproj/"
   [ -f ./Payload/LiveContainer.app/zh-Hans.lproj/Localizable.stringsdict ] && \
     cp ./Payload/LiveContainer.app/zh-Hans.lproj/Localizable.stringsdict "$SS_FW/zh-Hans.lproj/"
