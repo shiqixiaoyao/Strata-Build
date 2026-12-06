@@ -1110,7 +1110,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             let docPath = LCPath.docPath.path
             let forceScript = defaults.bool(forKey: "LCStikJITForceScript")
             var resolvedScript = script ?? ""
-            if resolvedScript == "auto" || (JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn && resolvedScript.isEmpty) {
+            if resolvedScript == "auto" || resolvedScript.isEmpty {
                 resolvedScript = NSExtension.autoStikDebugScript(forAppName: appName) ?? ""
                 if resolvedScript == "auto" { resolvedScript = "" }
             }

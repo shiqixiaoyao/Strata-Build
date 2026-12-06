@@ -477,7 +477,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
 
     if (!isJitEnabled && appNeedsJIT && !isSideStore && !isStikDebug && !isLiveProcess && (jitEnablerType == 7 || jitEnablerType == 8)) {
         NSString *scriptValue = guestAppInfo[@"jitLaunchScriptJs"] ?: @"";
-        if ([scriptValue isEqualToString:@"auto"] || (jitEnablerType == 8 && scriptValue.length == 0)) {
+        if ([scriptValue isEqualToString:@"auto"] || ((jitEnablerType == 7 || jitEnablerType == 8) && scriptValue.length == 0)) {
             NSArray<NSString *> *nameCandidates = @[
                 appBundle.infoDictionary[@"CFBundleDisplayName"] ?: @"",
                 appBundle.infoDictionary[@"CFBundleName"] ?: @"",

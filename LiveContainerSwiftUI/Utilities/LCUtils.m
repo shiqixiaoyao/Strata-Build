@@ -440,17 +440,9 @@
 }
 
 + (NSString *)getVersionInfo {
-#if LC_ULTIMATE_DEBUG
-    NSString *edition = @"Ultimate Debug";
-#elif LC_ENABLE_BUILTIN_STIKJIT
-    NSString *edition = @"Ultimate";
-#else
-    NSString *edition = @"Performance";
-#endif
-    return [NSString stringWithFormat:@"Version %@-%@ (%@)",
+    return [NSString stringWithFormat:@"Version %@-%@",
             NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"],
-            NSBundle.mainBundle.infoDictionary[@"LCVersionInfo"],
-            edition];
+            NSBundle.mainBundle.infoDictionary[@"LCVersionInfo"]];
 }
 
 + (NSData*)bookmarkForURL:(NSURL*) url {
