@@ -19,3 +19,9 @@ if missing:
         destination.write_bytes(data)
         print("Verified " + name)
 print("Bundled dependencies ready.")
+
+# The 4.0 line still ships the Orbit floating-menu module and a settings switch for it.
+# Strip the switch, its diagnostics helpers and the module registration before the
+# archive step, so the built IPA carries neither of them.
+import subprocess, sys
+subprocess.run([sys.executable, str(root / "Scripts/remove-floating-menu.py")], check=True)
