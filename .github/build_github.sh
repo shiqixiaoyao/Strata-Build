@@ -10,21 +10,6 @@ brew install ldid
 # move lc to working folder
 mv "$archive_path.xcarchive/Products/Applications" Payload
 
-# --- Embed StikDebug 3.2.2 as StikDebugApp.framework (zero extra App ID) -----
-# The archive already contains StikJIT.framework + StikJITHeadless.framework
-# (linked at compile time). StikDebug is a full App embedded at package time.
-wget https://github.com/StikDebug/StikDebug/releases/download/3.2.2/StikDebug-3.2.2.ipa
-mkdir -p tmp_sd
-unzip -o StikDebug-3.2.2.ipa -d tmp_sd
-mv ./tmp_sd/Payload/StikDebug.app ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework
-./dylibify ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug \
-           ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug.dylib
-rm ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug
-mv ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug.dylib \
-   ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug
-ldid -S"" ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug
-cp ./.github/stikdebug/LCAppInfo.plist ./Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/
-
 # --- Sign -------------------------------------------------------------------
 # Extensions MUST carry the real entitlements (app groups, increased-memory-limit,
 # keychain groups). Signing them with an empty entitlement set (-S"") makes the
@@ -88,4 +73,4 @@ sign_app_groups
 
 # --- Package ----------------------------------------------------------------
 zip -r "$scheme.ipa" "Payload" -x "._*" -x ".DS_Store" -x "__MACOSX"
-echo "Built $scheme.ipa (official + StikJIT + StikDebug, no SideStore)"
+echo "Built $scheme.ipa (official LiveContainer + Strata/StikJIT engine, no SideStore)"

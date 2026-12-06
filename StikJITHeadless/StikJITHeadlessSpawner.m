@@ -18,6 +18,7 @@
 #import <arpa/inet.h>
 #import <net/if.h>
 #import <sys/socket.h>
+#import <sys/sysctl.h>
 #import <poll.h>
 #import <fcntl.h>
 #import <errno.h>
@@ -563,116 +564,107 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
     };
 }
 
+// Strata JIT engine bridge: drives the .JITHelper app extension (assembled from
+// ShareExtension.appex) which links Vendor/StikJIT + ShareExtension/StikJIT.
+// Resolve the assembled JITHelper.appex from the framework location so the lookup
+// also works inside the LiveProcess guest (where mainBundle is the guest app).
+static NSString *LCJITHelperBundleIdentifier(void) {
+    NSBundle *shared = [NSBundle bundleForClass:NSClassFromString(@"LCSharedUtils")];
+    NSString *appPath = [[shared.bundlePath stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
+    NSBundle *appBundle = [NSBundle bundleWithPath:appPath];
+    NSString *plugins = appBundle.builtInPlugInsPath ?: [(appBundle ?: NSBundle.mainBundle).bundlePath stringByAppendingPathComponent:@"PlugIns"];
+    NSBundle *helper = [NSBundle bundleWithPath:[plugins stringByAppendingPathComponent:@"JITHelper.appex"]];
+    if (helper.bundleIdentifier.length > 0) return helper.bundleIdentifier;
+    if (appBundle.bundleIdentifier.length > 0) return [appBundle.bundleIdentifier stringByAppendingString:@".JITHelper"];
+    return [[NSBundle mainBundle].bundleIdentifier stringByAppendingString:@".JITHelper"];
+}
+
+static BOOL LCProcessIsTraced(pid_t pid) {
+    struct kinfo_proc info = {0};
+    size_t size = sizeof(info);
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+    if (sysctl(mib, 4, &info, &size, NULL, 0) != 0) return NO;
+    return (info.kp_proc.p_flag & P_TRACED) != 0;
+}
+
 + (NSDictionary *)lc_invokeStikJITExtensionWithPayload:(NSDictionary *)payload
                                               docPath:(NSString *)docPath
-                                         hostURLScheme:(NSString *)lcAppUrlScheme {
-#if !LC_ENABLE_BUILTIN_STIKJIT
-    return @{
-        @"success": @NO,
-        @"error": @"Built-in StikJIT is not included in Performance Edition. Install Ultimate Edition or switch JIT Enabler to external StikDebug.",
-        @"stage": @"disabled_in_edition",
-    };
-#else
+                                        hostURLScheme:(NSString *)lcAppUrlScheme {
     if (@available(iOS 17.4, *)) {
         // Supported
     } else {
-        return @{
-            @"success": @NO,
-            @"error": @"Built-in StikJIT requires iOS 17.4 or later.",
-            @"stage": @"unsupported_ios",
-        };
+        return @{@"success": @NO, @"error": @"Built-in JIT requires iOS 17.4 or later.", @"stage": @"unsupported_ios"};
     }
 
-    NSString *liveProcessId = [LCSharedUtils liveProcessBundleIdentifier];
-    if (!liveProcessId) {
-        return @{
-            @"success": @NO,
-            @"error": @"LiveProcess.appex helper extension was not found. Reinstall LiveContainer with extensions kept.",
-            @"stage": @"helper_missing",
-        };
+    if (![self hasGetTaskAllowEntitlement]) {
+        return @{@"success": @NO,
+                 @"error": @"This installation lacks get-task-allow. Re-sign with SideStore or a development certificate.",
+                 @"stage": @"entitlement_missing"};
     }
 
-    NSError *extInitError = nil;
-    NSExtension *ext = [NSExtension extensionWithIdentifier:liveProcessId error:&extInitError];
+    NSString *pairingPath = [payload[@"pairingFilePath"] isKindOfClass:NSString.class] ? payload[@"pairingFilePath"] : nil;
+    NSData *pairing = pairingPath.length > 0 ? [NSData dataWithContentsOfFile:pairingPath] : nil;
+    if (pairing.length == 0) {
+        return @{@"success": @NO, @"error": @"Pairing file is missing.", @"stage": @"pairing_missing"};
+    }
+
+    NSString *groupID = [LCSharedUtils appGroupID];
+    NSURL *container = groupID.length > 0 ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:groupID] : nil;
+    if (!container) {
+        return @{@"success": @NO, @"error": @"Shared app container is unavailable. Re-sign keeping app groups.", @"stage": @"app_group_missing"};
+    }
+
+    NSString *helperID = LCJITHelperBundleIdentifier();
+    NSError *extError = nil;
+    NSExtension *ext = [NSExtension extensionWithIdentifier:helperID error:&extError];
     if (!ext) {
-        return @{
-            @"success": @NO,
-            @"error": [NSString stringWithFormat:@"Failed to load LiveProcess extension: %@", extInitError.localizedDescription ?: @"unknown"],
-            @"stage": @"helper_load_failed",
-        };
+        return @{@"success": @NO,
+                 @"error": [NSString stringWithFormat:@"JITHelper extension was not found (%@). Reinstall LiveContainer keeping app extensions.",
+                            extError.localizedDescription ?: @"unknown"],
+                 @"stage": @"helper_missing"};
     }
 
-    // Issue sandbox extension tokens for SideStore/Documents (DDI + SideStore pairing) and Documents/StikJIT
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *ssDocsPath = [docPath stringByAppendingPathComponent:@"SideStore/Documents"];
-    NSString *ddiDirPath = [ssDocsPath stringByAppendingPathComponent:@"DMG"];
-    NSString *stikDirPath = [docPath stringByAppendingPathComponent:@"StikJIT"];
-    [fm createDirectoryAtPath:ddiDirPath withIntermediateDirectories:YES attributes:nil error:nil];
-    [fm createDirectoryAtPath:stikDirPath withIntermediateDirectories:YES attributes:nil error:nil];
-
-    NSMutableArray<NSString *> *tokens = [NSMutableArray array];
-    NSString *cachedKey = @"LCStikJITSandboxExtension";
-    NSString *ssToken = nil;
+    NSString *requestedOperation = [payload[@"operation"] isKindOfClass:NSString.class] ? payload[@"operation"] : @"enableJIT";
+    NSString *operation = @"enable";
+    if ([requestedOperation isEqualToString:@"prepareDevice"] || [requestedOperation isEqualToString:@"checkDDI"]) {
+        operation = @"prepare";
+    } else if ([requestedOperation rangeOfString:@"reset"].location != NSNotFound ||
+               [requestedOperation rangeOfString:@"clear"].location != NSNotFound) {
+        operation = @"reset";
+    }
 
     NSUserDefaults *sharedDefaults = LCSharedUserDefaults();
-    BOOL isPrimary = (!lcAppUrlScheme || lcAppUrlScheme.length == 0 || [lcAppUrlScheme isEqualToString:@"livecontainer"]);
-    if (isPrimary) {
-        char *rawSS = sandbox_extension_issue_file(APP_SANDBOX_READ_WRITE, ssDocsPath.fileSystemRepresentation, 0);
-        if (rawSS) {
-            ssToken = [NSString stringWithUTF8String:rawSS];
-            free(rawSS);
-            [sharedDefaults setObject:ssToken forKey:cachedKey];
-            [tokens addObject:ssToken];
-        }
-        char *rawStik = sandbox_extension_issue_file(APP_SANDBOX_READ_WRITE, stikDirPath.fileSystemRepresentation, 0);
-        if (rawStik) {
-            NSString *stikToken = [NSString stringWithUTF8String:rawStik];
-            free(rawStik);
-            [sharedDefaults setObject:stikToken forKey:@"LCStikJITDirSandboxExtension"];
-            [tokens addObject:stikToken];
-        }
-    } else {
-        NSString *savedSS = [sharedDefaults stringForKey:cachedKey];
-        if (savedSS.length > 0) {
-            ssToken = savedSS;
-            [tokens addObject:savedSS];
-        }
-        NSString *savedStik = [sharedDefaults stringForKey:@"LCStikJITDirSandboxExtension"];
-        if (savedStik.length > 0) {
-            [tokens addObject:savedStik];
-        }
-    }
+    NSString *address = [sharedDefaults stringForKey:@"StrataJITDeviceAddress"] ?: @"10.7.0.1";
+    address = [[address componentsSeparatedByString:@"/"] firstObject] ?: @"10.7.0.1";
+    NSInteger port = [sharedDefaults objectForKey:@"StrataJITRemotePairPort"] ? [sharedDefaults integerForKey:@"StrataJITRemotePairPort"] : 49152;
+    if (port <= 0 || port > 65535) port = 49152;
 
-    if (tokens.count == 0) {
-        return @{
-            @"success": @NO,
-            @"error": @"Failed to issue sandbox token for pairing file / DDI directory. Launch primary LiveContainer once and retry.",
-            @"stage": @"sandbox_token_failed",
-        };
-    }
+    pid_t targetPID = [payload[@"pid"] isKindOfClass:NSNumber.class] ? (pid_t)[payload[@"pid"] intValue] : getpid();
+    NSString *script = [payload[@"script"] isKindOfClass:NSString.class] ? payload[@"script"] : @"";
+    BOOL returnOnAttach = [payload[@"returnOnAttach"] boolValue];
 
-    NSMutableDictionary *userInfo = [payload mutableCopy];
-    userInfo[@"customPayloadDylib"] = @"@rpath/StikJITHeadless.framework/StikJITHeadless";
-    userInfo[@"customPayloadEntry"] = @"StikJITHeadlessMain";
-    userInfo[@"sandboxExtensions"] = tokens;
-    if (ssToken) {
-        userInfo[@"sandboxExtension"] = ssToken;
-    }
-    userInfo[@"ddiPath"] = ddiDirPath;
+    NSString *token = NSUUID.UUID.UUIDString;
+    NSURL *statusDirectory = [container URLByAppendingPathComponent:@"Library/StrataJIT" isDirectory:YES];
+    [NSFileManager.defaultManager createDirectoryAtURL:statusDirectory withIntermediateDirectories:YES attributes:nil error:nil];
+    NSURL *statusURL = [statusDirectory URLByAppendingPathComponent:[token stringByAppendingString:@".json"]];
 
     NSExtensionItem *item = [NSExtensionItem new];
-    item.userInfo = userInfo;
+    item.userInfo = @{
+        @"strataJIT": @YES,
+        @"group": groupID,
+        @"operation": operation,
+        @"token": token,
+        @"pid": @(targetPID),
+        @"pairing": pairing,
+        @"script": script ?: @"",
+        @"deviceAddress": address,
+        @"remotePairPort": @(port),
+    };
 
-    BOOL returnOnAttach = [payload[@"returnOnAttach"] boolValue];
-    pid_t targetPID = (pid_t)[payload[@"pid"] intValue];
-
-    __block NSDictionary *completedResult = nil;
-    __block NSError *completedError = nil;
+    __block NSDictionary *finalResult = nil;
+    __block NSError *finalError = nil;
     __block BOOL finished = NO;
-    BOOL onMainThread = NSThread.isMainThread;
-    dispatch_semaphore_t sem = onMainThread ? nil : dispatch_semaphore_create(0);
     NSLock *doneLock = [NSLock new];
-
     void (^signalDone)(NSDictionary *, NSError *) = ^(NSDictionary *res, NSError *err) {
         [doneLock lock];
         if (finished) {
@@ -680,118 +672,106 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
             return;
         }
         finished = YES;
-        completedResult = res;
-        completedError = err;
+        finalResult = res;
+        finalError = err;
         [doneLock unlock];
-        if (onMainThread) {
-            CFRunLoopStop(CFRunLoopGetMain());
-        } else {
-            dispatch_semaphore_signal(sem);
-        }
     };
-
-    LCStikJITAttachObserver *attachObserver = nil;
-    if (returnOnAttach && targetPID > 0) {
-        attachObserver = [LCStikJITAttachObserver new];
-        NSString *notifStr = [NSString stringWithFormat:@"com.kdt.livecontainer.stikjit.attached.%d", targetPID];
-        CFStringRef cfName = (CFStringRef)CFBridgingRetain(notifStr);
-        attachObserver.darwinName = cfName;
-        attachObserver.onAttached = ^{
-            signalDone(@{
-                @"success": @YES,
-                @"attached": @YES,
-                @"stage": @"attached_async",
-                @"scriptMode": @"interactive_script",
-            }, nil);
-        };
-        CFNotificationCenterAddObserver(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            (__bridge const void *)attachObserver,
-            LCStikJITDarwinAttachCallback,
-            cfName,
-            NULL,
-            CFNotificationSuspensionBehaviorDeliverImmediately
-        );
-    }
-
-    if (returnOnAttach) {
-        NSMutableSet *activeSet = LCActiveInteractiveExtensions();
-        @synchronized (activeSet) {
-            [activeSet addObject:ext];
-        }
-    }
+    BOOL (^isFinished)(void) = ^BOOL {
+        [doneLock lock];
+        BOOL value = finished;
+        [doneLock unlock];
+        return value;
+    };
 
     ext.requestCompletionBlock = ^(NSUUID *uuid, NSArray *extensionItems) {
         (void)uuid;
-        if (returnOnAttach) {
-            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
-            @synchronized (activeSet) {
-                [activeSet removeObject:ext];
-            }
-        }
         NSExtensionItem *first = [extensionItems.firstObject isKindOfClass:NSExtensionItem.class] ? extensionItems.firstObject : nil;
         NSDictionary *res = [first.userInfo isKindOfClass:NSDictionary.class] ? first.userInfo : @{@"success": @YES};
         signalDone(res, nil);
     };
     ext.requestCancellationBlock = ^(NSUUID *uuid, NSError *jitError) {
         (void)uuid;
-        if (returnOnAttach) {
-            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
-            @synchronized (activeSet) {
-                [activeSet removeObject:ext];
-            }
-        }
-        NSDictionary *res = [jitError.userInfo[@"stikjitResult"] isKindOfClass:NSDictionary.class] ? jitError.userInfo[@"stikjitResult"] : nil;
-        signalDone(res, jitError);
+        signalDone(nil, jitError);
     };
     ext.requestInterruptionBlock = ^(NSUUID *uuid) {
         (void)uuid;
-        if (returnOnAttach) {
-            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
-            @synchronized (activeSet) {
-                [activeSet removeObject:ext];
-            }
-        }
-        NSError *interruptErr = [NSError errorWithDomain:@"StikJIT"
-                                                    code:2
-                                                userInfo:@{NSLocalizedDescriptionKey: @"LiveProcess helper hosting StikJIT exited unexpectedly."}];
-        signalDone(nil, interruptErr);
+        signalDone(nil, [NSError errorWithDomain:@"StrataJIT" code:2
+                                       userInfo:@{NSLocalizedDescriptionKey: @"The JIT helper exited unexpectedly."}]);
     };
 
     [ext beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *uuid) {
         if (!uuid) {
-            NSError *startErr = [NSError errorWithDomain:@"StikJIT"
-                                                    code:3
-                                                userInfo:@{NSLocalizedDescriptionKey: @"Failed to start LiveProcess helper request."}];
-            signalDone(nil, startErr);
+            signalDone(nil, [NSError errorWithDomain:@"StrataJIT" code:3
+                                           userInfo:@{NSLocalizedDescriptionKey: @"Failed to start the JIT helper extension."}]);
         }
     }];
 
-    // Pure event-driven wait: wakes immediately when Darwin attached notif / Completion / Cancellation fires.
-    if (onMainThread) {
-        while (!finished) {
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 30.0, false);
+    // Deadline: script driven attaches can take a while on a cold DDI cache.
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + (operation == @"reset" ? 45.0 : 300.0);
+    NSTimeInterval startUptime = NSProcessInfo.processInfo.systemUptime;
+    BOOL helperReported = NO;
+    BOOL attached = NO;
+    NSDictionary *lastStatus = nil;
+    BOOL onMainThread = NSThread.isMainThread;
+
+    while (!isFinished()) {
+        if (!helperReported && NSProcessInfo.processInfo.systemUptime - startUptime > 15.0) {
+            signalDone(nil, [NSError errorWithDomain:@"StrataJIT" code:4
+                                           userInfo:@{NSLocalizedDescriptionKey: @"The JIT helper did not start. Reinstall LiveContainer keeping app extensions and retry."}]);
+            break;
         }
-    } else {
-        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+
+        NSData *data = [NSData dataWithContentsOfURL:statusURL];
+        if (data.length > 0) {
+            NSDictionary *status = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([status isKindOfClass:NSDictionary.class]) {
+                helperReported = YES;
+                lastStatus = status;
+                if ([status[@"done"] boolValue]) {
+                    signalDone(status, nil);
+                    break;
+                }
+            }
+        }
+
+        if (operation == @"enable" && !attached && LCProcessIsTraced(targetPID)) {
+            attached = YES;
+            // Keep the helper alive so the script can finish preparing executable regions.
+            signalDone(@{@"success": @YES, @"attached": @YES, @"stage": @"attached"}, nil);
+            break;
+        }
+
+        if (NSProcessInfo.processInfo.systemUptime >= deadline) {
+            NSString *reason = attached ? @"JIT preparation timed out after the debugger attached."
+                                        : @"JIT timed out. Check LocalDevVPN, the pairing file and Wi-Fi, then retry.";
+            signalDone(nil, [NSError errorWithDomain:@"StrataJIT" code:5 userInfo:@{NSLocalizedDescriptionKey: reason}]);
+            break;
+        }
+
+        if (onMainThread) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.15, false);
+        } else {
+            [NSThread sleepForTimeInterval:0.15];
+        }
     }
 
-    attachObserver = nil;
-    if (!returnOnAttach) {
-        ext.requestCompletionBlock = nil;
-        ext.requestCancellationBlock = nil;
-        ext.requestInterruptionBlock = nil;
+    ext.requestCompletionBlock = nil;
+    ext.requestCancellationBlock = nil;
+    ext.requestInterruptionBlock = nil;
+
+    if (!attached) {
+        [ext _kill:0];
+        [[NSFileManager defaultManager] removeItemAtURL:statusURL error:nil];
     }
 
-    if (completedResult) {
-        return completedResult;
+    if (finalResult) {
+        return finalResult;
     }
-    return @{
-        @"success": @NO,
-        @"error": completedError.localizedDescription ?: @"Built-in StikJIT failed with an unknown error.",
-        @"stage": @"helper_error",
-    };
-#endif
+    if (finalError) {
+        return @{@"success": @NO, @"error": finalError.localizedDescription ?: @"Built-in JIT failed.", @"stage": @"helper_error"};
+    }
+    NSString *message = [lastStatus[@"message"] isKindOfClass:NSString.class] ? lastStatus[@"message"] : @"JIT helper finished without a result.";
+    return @{@"success": @NO, @"error": message, @"stage": @"helper_incomplete"};
 }
 
 + (NSString *)spawnStikJITWithHostURLScheme:(NSString *)lcAppUrlScheme
