@@ -734,7 +734,7 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
                                                    targetPID:targetPID];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (err.length > 0) {
-                LCShowAlert([@"内置 StikDebug 启用 JIT 失败：" stringByAppendingString:err]);
+                LCShowAlert([@"Failed to enable JIT: " stringByAppendingString:err]);
                 if (completion) completion(NO);
             } else {
                 if (completion) completion(YES);

@@ -280,7 +280,7 @@ final class LCOnDevicePairingController: ObservableObject {
             }
             guard authorized else {
                 keepAlive.stopAll()
-                phase = .failed("需要「本地网络」权限才能发起本机自配对。请前往系统「设置 -> LiveContainer -> 本地网络」开启后重试。")
+                phase = .failed("Local Network permission is required for on-device pairing. Enable it in Settings -> LiveContainer -> Local Network, then retry.")
                 return
             }
             submitBackgroundTaskOrRun()
@@ -306,8 +306,8 @@ final class LCOnDevicePairingController: ObservableObject {
         if #available(iOS 26.0, *) {
             let request = BGContinuedProcessingTaskRequest(
                 identifier: Self.taskIdentifier,
-                title: "LiveContainer 自配对",
-                subtitle: "请前往 系统设置 › 隐私与安全性 › 开发者模式 配对"
+                title: "LiveContainer pairing",
+                subtitle: "Pair from Settings › Privacy & Security › Developer Mode"
             )
             request.strategy = .queue
             do {
@@ -343,7 +343,7 @@ final class LCOnDevicePairingController: ObservableObject {
                     self.finishBackgroundTask(success: false)
                     self.pairingStarted = false
                     if !self.userCancelled {
-                        self.phase = .failed("后台保活时间已到期，请点击「开始本机无线自配对」重试（建议保持后台静音保活开启）。")
+                        self.phase = .failed("The background window expired. Retry the pairing while keeping the app in the background.")
                     }
                 }
             }
@@ -405,11 +405,11 @@ final class LCOnDevicePairingController: ObservableObject {
                     ))
                 } catch {
                     try? FileManager.default.removeItem(at: tmpOutURL)
-                    finalPhase = .failed("配对已握手成功，但保存配对文件失败：\(error.localizedDescription)")
+                    finalPhase = .failed("Pairing handshake succeeded but saving the pairing file failed: \(error.localizedDescription)")
                 }
             } else {
                 try? FileManager.default.removeItem(at: tmpOutURL)
-                let msg = rawError.isEmpty ? "本机配对失败（错误码 \(rc)）" : rawError
+                let msg = rawError.isEmpty ? "On-device pairing failed (code \(rc))" : rawError
                 finalPhase = .failed(msg)
             }
 
@@ -431,8 +431,8 @@ final class LCOnDevicePairingController: ObservableObject {
                     }
                     self.notify(
                         id: "lc.selfpair.done",
-                        title: "LiveContainer 本机自配对完成",
-                        body: "iOS 27 RemotePairing 配对文件已自动保存并生效，请返回 LiveContainer。"
+                        title: "LiveContainer pairing complete",
+                        body: "The RemotePairing file has been saved and applied. Return to LiveContainer."
                     )
                 }
                 self.finishBackgroundTask(success: rc == 0)
@@ -469,12 +469,12 @@ final class LCOnDevicePairingController: ObservableObject {
         phase = .showPin(pin)
         if #available(iOS 26.0, *), let task = bgTaskObject as? BGContinuedProcessingTask {
             task.progress.completedUnitCount = 50
-            task.updateTitle("LiveContainer 配对码：\(pin)", subtitle: "请在开发者模式配对弹窗中输入 \(pin)")
+            task.updateTitle("LiveContainer pairing code: \(pin)", subtitle: "Enter \(pin) in the Developer Mode pairing dialog")
         }
         notify(
             id: "lc.selfpair.pin",
-            title: "LiveContainer 配对验证码：\(pin)",
-            body: "请在系统设置 › 开发者模式中输入 6 位验证码：\(pin)"
+            title: "LiveContainer pairing code: \(pin)",
+            body: "Enter the 6-digit code in Settings › Developer Mode: \(pin)"
         )
     }
 

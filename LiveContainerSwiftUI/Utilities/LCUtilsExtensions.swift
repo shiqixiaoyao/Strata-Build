@@ -232,19 +232,19 @@ extension LCUtils {
                 LCLocalDevVPNCoordinator.shared.clearPendingLaunch()
             }
             guard LCEditionInfo.hasBuiltInStikJIT else {
-                onServerMessage?("当前为 Performance 备用版，未内置 StikJIT。请安装 Ultimate 版或在设置中切换为外置 StikDebug。")
+                onServerMessage?("This build does not ship the built-in JIT engine. Switch to an external enabler in Settings.")
                 return false
             }
             guard NSExtension.hasGetTaskAllowEntitlement() else {
-                onServerMessage?("当前签名缺少 get-task-allow 权限，无法使用内置 StikJIT。请通过 SideStore 或开发者证书重签。")
+                onServerMessage?("The signature is missing the get-task-allow entitlement, so the built-in JIT cannot run. Re-sign through SideStore or a developer certificate.")
                 return false
             }
             let pairingStatus = LCPairingFileManager.inspectStatus()
             guard pairingStatus.isReadyForBuiltInStikJIT else {
                 if pairingStatus.exists && pairingStatus.kind == .lockdown {
-                    onServerMessage?("当前仅检测到旧版 Lockdown 配对文件，内置 StikJIT 2.0.1 需要 RemotePairing (iOS 27) 格式。请前往「设置 -> JIT -> iOS 27 本机无线自配对」免电脑一键生成。")
+                    onServerMessage?("Only a legacy Lockdown pairing file was found. The built-in engine needs a RemotePairing file; generate one on-device or import a RemotePairing file.")
                 } else {
-                    onServerMessage?("配对文件无效或缺失：\(pairingStatus.summaryText)。请前往「设置 -> JIT -> iOS 27 本机无线自配对」一键生成，或在「性能与 JIT 中心」导入 RemotePairing 文件。")
+                    onServerMessage?("Pairing file missing or invalid: \(pairingStatus.summaryText). Put a RemotePairing file at Documents/StikJIT/pairingFile.plist and try again.")
                 }
                 return false
             }
@@ -264,14 +264,14 @@ extension LCUtils {
                     LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: classicMode)
                 }
                 if openedVPN {
-                    onServerMessage?("未检测到可用的 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后将立即启动游戏（无固定等待）...")
+                    onServerMessage?("10.7.0.1 loopback is not reachable; opening LocalDevVPN as a fallback. The app launches as soon as the tunnel is up.")
                     return true
                 }
-                onServerMessage?("未检测到可用的 10.7.0.1 本地回环（\(probe.summaryText)），且未安装 LocalDevVPN。请在代理软件中开启 10.7.0.1 本地回环，或安装并连接 LocalDevVPN 后重试。")
+                onServerMessage?("10.7.0.1 loopback is not reachable (\(probe.summaryText)) and LocalDevVPN is not installed. Enable loopback in your proxy app, or install and connect LocalDevVPN, then retry.")
                 return false
             }
             if policy == .proxyLoopbackOnly && !probe.isReachable {
-                onServerMessage?("当前为「仅代理本地回环」模式，实测 \(probe.summaryText)，仍按策略直接尝试连接（未切换 VPN）...")
+                onServerMessage?("Proxy-loopback-only mode, measured: \(probe.summaryText). Trying the connection without switching VPN.")
             }
             // Preflight DDI / RSD reachability in foreground UI before restarting LiveContainer into the game.
             let docPath = LCPath.docPath.path
@@ -283,8 +283,8 @@ extension LCUtils {
             }
             let ready = (preflight["success"] as? Bool) ?? false
             if !ready {
-                let reason = (preflight["reason"] as? String) ?? (preflight["error"] as? String) ?? "未知原因"
-                onServerMessage?("内置 StikJIT 启动前准备失败：\(reason)\n\n当前回环检测：\(probe.summaryText)\n请确认代理本地回环（10.7.0.1）或 LocalDevVPN 已连通、已完成「iOS 27 本机无线自配对」、且系统已开启「开发者模式」。")
+                let reason = (preflight["reason"] as? String) ?? (preflight["error"] as? String) ?? "unknown reason"
+                onServerMessage?("Built-in JIT pre-launch check failed: \(reason)\n\nLoopback: \(probe.summaryText)\nMake sure the 10.7.0.1 loopback (or LocalDevVPN) is up, a RemotePairing file is present, and Developer Mode is enabled.")
                 return false
             }
             await MainActor.run {
@@ -621,9 +621,9 @@ extension LCUtils {
             if canProceedDirectly {
                 await MainActor.run {
                     if policy == .proxyLoopbackOnly && !probe.isReachable {
-                        onStatusMessage?("当前为「仅代理本地回环」模式（未切换 LocalDevVPN），检测到 \(probe.summaryText)，正直接进入内置 SideStore...")
+                        onStatusMessage?("Proxy-loopback-only mode, measured: \(probe.summaryText). Opening SideStore directly.")
                     } else if autoRefreshAll {
-                        onStatusMessage?("\(probe.summaryText)，免切换 LocalDevVPN，正在一键刷新 SideStore...")
+                        onStatusMessage?("\(probe.summaryText); refreshing SideStore without switching VPN.")
                     }
                     openSideStore(delegate: delegate, urlStr: targetURL)
                 }
@@ -636,26 +636,19 @@ extension LCUtils {
             if openedFallback {
                 await MainActor.run {
                     onStatusMessage?(autoRefreshAll
-                        ? "未检测到 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后自动一键刷新内置 SideStore..."
-                        : "未检测到 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后自动打开内置 SideStore...")
+                        ? "10.7.0.1 loopback is not reachable; opening LocalDevVPN, then refreshing SideStore automatically..."
+                        : "10.7.0.1 loopback is not reachable; opening LocalDevVPN, then SideStore automatically...")
                 }
                 return
             }
 
             await MainActor.run {
                 if autoRefreshAll {
-                    onStatusMessage?("未检测到 10.7.0.1 本地回环，且未安装 LocalDevVPN，仍为你打开内置 SideStore。如需自动刷新，请在代理软件开启 10.7.0.1 回环或安装 LocalDevVPN。")
+                    onStatusMessage?("10.7.0.1 loopback is not reachable and LocalDevVPN is not installed. Opening SideStore anyway; enable the loopback or install LocalDevVPN to refresh automatically.")
                 }
                 openSideStore(delegate: delegate, urlStr: targetURL)
             }
         }
     }
 
-    static func openStikDebug(delegate: LCAppModelDelegate? = nil, multitask: Bool? = nil, urlStr: String? = nil) {
-        let stikDebugApp = LCAppModel(appInfo: BuiltInStikDebugAppInfo.shared, delegate: delegate)
-
-        Task {
-            try await stikDebugApp.runApp(multitask: multitask, bundleIdOverride: "builtinStikDebug", urlStr: urlStr)
-        }
-    }
 }

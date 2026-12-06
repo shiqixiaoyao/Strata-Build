@@ -1,6 +1,6 @@
 import Foundation
 
-/// `String(describing:)` 会把枚举 case 名直接抛给用户，这里换成可读中文。
+/// `String(describing:)` would surface raw enum case names to the user, so map them to readable text.
 private func jitStageText(_ stage: StikJIT.PreparationStage) -> String {
     switch stage {
     case .checkingReachability:

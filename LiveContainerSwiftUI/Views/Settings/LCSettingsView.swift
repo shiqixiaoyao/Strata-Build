@@ -21,14 +21,10 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
     case StikJITHeadless = 7
     case StikDebugBuiltIn = 8
 
+    // Only the built-in engine is offered; the upstream external enablers stay available
+    // as manual fallbacks.
     static var availableCases: [JITEnablerType] {
-        var cases: [JITEnablerType] = []
-#if LC_ENABLE_BUILTIN_STIKJIT
-        if #available(iOS 17.4, *) {
-            cases.append(.StikDebugBuiltIn)
-            cases.append(.StikJITHeadless)
-        }
-#endif
+        var cases: [JITEnablerType] = [.StikJITHeadless]
         cases.append(contentsOf: [
             .StikJIT,
             .StikJITLC,
@@ -40,12 +36,12 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
         ])
         return cases
     }
-
+    
     var displayName: String {
         switch self {
-        case .StikDebugBuiltIn: "StikDebug (内置 3.2.2 · 自动脚本/协议拦截)"
-        case .StikJITHeadless: "StikJIT (内置 · 纯净快速)"
-        case .StikJIT: "StikDebug (外置备用)"
+        case .StikJITHeadless: "Built-in JIT"
+        case .StikDebugBuiltIn: "Built-in JIT"
+        case .StikJIT: "StikDebug"
         case .StikJITLC: "StikDebug (Another LiveContainer/Multitask)"
         case .StosDebug: "StosDebug"
         case .StosDebugLC: "StosDebug (Another LiveContainer/Multitask)"
@@ -85,8 +81,6 @@ struct LCSettingsView: View {
     @State var store : Store = .Unknown
     
     @AppStorage("LCLoadTweaksToSelf") var injectToLCItelf = false
-    @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) var builtInAnimeThemeEnabled = true
-    @AppStorage(LCBuiltInModulesManager.modHubEnabledKey) var builtInModHubEnabled = true
     @AppStorage("LCIgnoreJITOnLaunch") var ignoreJITOnLaunch = false
     @AppStorage("LCSelected32BitEmulator", store: LCUtils.appGroupUserDefault) var selected32BitEmulator : String = ""
     @AppStorage("LCKeepSelectedWhenQuit") var keepSelectedWhenQuit = false
@@ -108,68 +102,6 @@ struct LCSettingsView: View {
     var body: some View {
         NavigationView {
             Form {
-                Section {
-                    NavigationLink {
-                        LCPerformanceJITCenterView()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Label("性能与 JIT 中心", systemImage: "gauge.with.dots.needle.67percent")
-                                .font(.headline)
-                            Text("\(LCEditionInfo.editionName) · 内存权限核对 / 配对与 DDI / 脚本管理")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(.vertical, 2)
-                    }
-
-                    if UserDefaults.sideStoreExist() {
-                        Button {
-                            LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Label("一键检测回环并刷新 SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
-                                Text("代理本地回环已通直接刷新，不通时自动用 LocalDevVPN 兜底")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
-                    NavigationLink {
-                        LCLoopbackProxyGuideView()
-                    } label: {
-                        Label("本地回环检测与代理共存 / 流量指南", systemImage: "network.badge.shield.half.filled")
-                    }
-                } header: {
-                    Text("Ultimate 性能增强")
-                }
-
-                if LCBuiltInModulesManager.hasAnyBuiltInModule {
-                    Section {
-                        if LCBuiltInModulesManager.isAnimeThemeBundled {
-                            Toggle(isOn: $builtInAnimeThemeEnabled) {
-                                Label("启用二次元美化界面（关掉即切回原版）", systemImage: "sparkles")
-                            }
-                            .onChange(of: builtInAnimeThemeEnabled) { newVal in
-                                LCBuiltInModulesManager.isAnimeThemeEnabled = newVal
-                            }
-                        }
-                        if LCBuiltInModulesManager.isModHubBundled {
-                            Toggle(isOn: $builtInModHubEnabled) {
-                                Label("启用 Mod 工坊悬浮球（LCModHub）", systemImage: "puzzlepiece.extension.fill")
-                            }
-                            .onChange(of: builtInModHubEnabled) { newVal in
-                                LCBuiltInModulesManager.isModHubEnabled = newVal
-                            }
-                        }
-                    } header: {
-                        Text("内置主题与 Mod 模块")
-                    } footer: {
-                        Text("本版本已原生内嵌 LCAnimeTheme 美化模块与 LCModHub Mod 工坊模块，启动第 1 帧直接进入二次元界面（无原版闪烁）。随时可关闭开关无损切回纯原版界面，或再切回二次元主题。")
-                    }
-                }
-
                 if sharedModel.multiLCStatus != 2 {
                     Section{
                         if !certificateDataFound {
@@ -270,34 +202,6 @@ struct LCSettingsView: View {
                         }
                     } label: {
                         Text("lc.settings.jitEnabler".loc)
-                    }
-                    if JITEnabler == .StikJITHeadless || JITEnabler == .StikDebugBuiltIn {
-                        let pairingStatus = LCPairingFileManager.inspectStatus()
-                        HStack {
-                            Text("内置 StikJIT / StikDebug 配对状态")
-                            Spacer()
-                            Text(pairingStatus.summaryText)
-                                .font(.caption)
-                                .foregroundColor(pairingStatus.isReadyForBuiltInStikJIT ? .green : .orange)
-                                .multilineTextAlignment(.trailing)
-                        }
-                        if UserDefaults.stikDebugExist() {
-                            Button {
-                                LCUtils.openStikDebug(multitask: true)
-                            } label: {
-                                Label("打开内置 StikDebug 3.2.2（多任务浮窗）", systemImage: "ladybug.fill")
-                            }
-                        }
-                        NavigationLink {
-                            LCOnDevicePairingView()
-                        } label: {
-                            Label("iOS 27 本机无线自配对（免电脑）", systemImage: "iphone.radiowaves.left.and.right")
-                        }
-                        NavigationLink {
-                            LCPerformanceJITCenterView()
-                        } label: {
-                            Text("管理配对文件、DDI、LocalDevVPN 与游戏脚本")
-                        }
                     }
 
                 } header: {
