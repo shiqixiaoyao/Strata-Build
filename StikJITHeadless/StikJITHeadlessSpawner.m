@@ -715,7 +715,7 @@ static BOOL LCProcessIsTraced(pid_t pid) {
     BOOL onMainThread = NSThread.isMainThread;
 
     while (!isFinished()) {
-        if (!helperReported && NSProcessInfo.processInfo.systemUptime - startUptime > 15.0) {
+        if (!helperReported && NSProcessInfo.processInfo.systemUptime - startUptime > 20.0) {
             signalDone(nil, [NSError errorWithDomain:@"StrataJIT" code:4
                                            userInfo:@{NSLocalizedDescriptionKey: @"The JIT helper did not start. Reinstall LiveContainer keeping app extensions and retry."}]);
             break;
@@ -755,11 +755,24 @@ static BOOL LCProcessIsTraced(pid_t pid) {
         }
     }
 
-    ext.requestCompletionBlock = nil;
-    ext.requestCancellationBlock = nil;
-    ext.requestInterruptionBlock = nil;
-
-    if (!attached) {
+    if (attached) {
+        // Keep the helper process alive: the script still has to prepare executable
+        // regions after the debugger attach has been observed.
+        NSMutableSet *activeSet = LCActiveInteractiveExtensions();
+        @synchronized (activeSet) {
+            [activeSet addObject:ext];
+        }
+        ext.requestCompletionBlock = ^(NSUUID *uuid, NSArray *extensionItems) {
+            (void)uuid; (void)extensionItems;
+            NSMutableSet *set = LCActiveInteractiveExtensions();
+            @synchronized (set) {
+                [set removeObject:ext];
+            }
+        };
+    } else {
+        ext.requestCompletionBlock = nil;
+        ext.requestCancellationBlock = nil;
+        ext.requestInterruptionBlock = nil;
         [ext _kill:0];
         [[NSFileManager defaultManager] removeItemAtURL:statusURL error:nil];
     }
