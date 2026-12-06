@@ -20,13 +20,8 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
-      - name: Prepare StikJIT xcframework
-        run: |
-          mkdir -p Dependencies
-          curl -fsSL -o /tmp/StikJIT-xcframework.zip \
-            https://github.com/StikDebug/StikJIT/releases/download/2.0.1/StikJIT.xcframework.zip
-          unzip -q -o /tmp/StikJIT-xcframework.zip -d Dependencies
-          test -d Dependencies/StikJIT.xcframework
+      - name: Prepare dependencies (OpenSSL + StikJIT xcframework)
+        run: bash .github/prepare_dependencies.sh
       - name: Prepare StikPairFFI
         run: |
           if ! command -v cargo >/dev/null 2>&1; then
@@ -35,17 +30,6 @@ jobs:
           [ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
           rustup target add aarch64-apple-ios
           bash StikPairFFI/build_xcframework.sh "$PWD/Dependencies/StikPairFFI.xcframework"
-      - name: Set filetype_parameter
-        id: filetype_parameter
-        run: |
-          filetype_parameter=`ls -A | grep -i \\.xcworkspace\$ && echo workspace || echo project`
-          echo "filetype_parameter=$filetype_parameter" >> $GITHUB_OUTPUT
-      - name: Set file_to_build
-        id: file_to_build
-        run: |
-          file_to_build=`ls -A | grep -i \\.xcworkspace\$ || ls -A | grep -i \\.xcodeproj\$`
-          file_to_build=`echo $file_to_build | awk '{$1=$1;print}'`
-          echo "file_to_build=$file_to_build" >> $GITHUB_OUTPUT
       - name: Archive
         run: |
           set -o pipefail
