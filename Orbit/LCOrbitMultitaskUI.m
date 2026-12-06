@@ -1,7 +1,9 @@
 #import "LCOrbitMultitask.h"
 #import "LCOrbitHost.h"
 #import "LCOrbitLog.h"
+#import "LCOrbitGuestUIKitDiagnostics.h"
 #import "LCOrbitStorage.h"
+#import "LCOrbitTaskSwitcher.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -72,6 +74,7 @@ BOOL OrbitMethodMatches(Class cls, NSString *name, const char *result, NSArray<N
 @end
 
 static char SnapshotKey, ConstraintsKey, HostingPlacementKey, GeometryLogKey, ViewportReadyKey;
+static char UIKitSyncSignatureKey, UIKitSyncPendingKey;
 static Class WindowClass, DockClass;
 static IMP OriginalInit, OriginalSetup, OriginalVertical, OriginalFrame;
 static IMP OriginalSafeArea, OriginalSettings, OriginalExit, OriginalInitialized;
@@ -79,6 +82,7 @@ static IMP OriginalLayout, OriginalShowDock, OriginalShowHidden, OriginalToggleD
 static IMP OriginalBringToFront;
 static IMP OriginalMinimize;
 static IMP OriginalPiPStopped;
+static IMP OriginalPiPStarting;
 static IMP OriginalWindowDidAddSubview;
 static __weak UIView *NativeDockSurface;
 static char DockVisibilityKey;
@@ -94,9 +98,10 @@ static Class HostClass(NSString *name) {
 }
 static BOOL Fullscreen(void) { return [LCOrbitMultitask isManagingWindows]; }
 static UIViewController *SceneController(UIViewController *window) { return [(id)window appSceneVC]; }
-// LC moves the Guest content into AVPictureInPictureVideoCallViewController.
-// While PiP owns it, do not change the decorated window or its scene geometry.
+// PiP and the task overview temporarily own the live Guest surface. Do not
+// change its decorated window or scene geometry until the owner restores it.
 static BOOL OrbitPiPProtectedWindow(UIViewController *window) {
+    if([LCOrbitTaskSwitcher isPresentingWindow:window]) return YES;
     id scene=window?SceneController(window):nil;
     SEL state=NSSelectorFromString(@"shouldIgnoreSceneUpdates");
     return [scene respondsToSelector:state] &&
@@ -196,6 +201,14 @@ static BOOL PhysicalTopAvoidanceEnabled(NSString *bundle) {
 static BOOL GuestOwnsTopInset(NSString *bundle) {
     return !PhysicalTopAvoidanceEnabled(bundle);
 }
+// An opt-in alternative to physical viewport shrinkage. The preference is
+// scoped to LC's relative Guest installation path, not CFBundleIdentifier.
+static BOOL UIKitTopInsetEnhanced(NSString *bundle) {
+    if(!bundle.length || PhysicalTopAvoidanceEnabled(bundle)) return NO;
+    id value=[LCOrbitStorage objectForKey:[@"uikitTopInset." stringByAppendingString:bundle]
+                                 module:@"LCFloatingMenu"];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
 // Keep launch dimensions intact; physical avoidance begins after mounting.
 static CGRect GuestViewport(CGRect bounds,UIEdgeInsets safe,BOOL ready) {
     if(!OrbitValidFrame(bounds) || !isfinite(safe.top) || !isfinite(safe.left) ||
@@ -227,6 +240,37 @@ static BOOL OrbitInsetsInViewport(CGRect safeRect,CGRect viewport,UIEdgeInsets *
         CGRectGetMaxY(viewport)-CGRectGetMaxY(visible),
         CGRectGetMaxX(viewport)-CGRectGetMaxX(visible));
     return YES;
+}
+// UIKit can report a transient zero safeAreaInsets while its UIWindow layout
+// guide / status bar have already resolved. Only the opt-in UIKit policy uses
+// this fallback; the default and old physical mode stay byte-for-byte alike.
+static UIEdgeInsets HostUIKitSafeInsets(UIWindow *host) {
+    if(!host) return UIEdgeInsetsMake(0,0,0,0);
+    UIEdgeInsets safe=host.safeAreaInsets;
+    CGRect bounds=host.bounds;
+    if(!OrbitValidFrame(bounds)) return safe;
+    CGRect guide=host.safeAreaLayoutGuide.layoutFrame;
+    if(OrbitValidFrame(guide) && CGRectContainsRect(bounds,guide)) {
+        safe.top=MAX(safe.top,CGRectGetMinY(guide)-CGRectGetMinY(bounds));
+        safe.left=MAX(safe.left,CGRectGetMinX(guide)-CGRectGetMinX(bounds));
+        safe.bottom=MAX(safe.bottom,CGRectGetMaxY(bounds)-CGRectGetMaxY(guide));
+        safe.right=MAX(safe.right,CGRectGetMaxX(bounds)-CGRectGetMaxX(guide));
+    }
+    UIWindowScene *scene=host.windowScene;
+    UIStatusBarManager *manager=scene.statusBarManager;
+    UIInterfaceOrientation direction=scene.interfaceOrientation;
+    // The portrait status bar is a fallback, not an extra additive inset.
+    // Do not create a spurious 54pt strip in landscape or immersive UI.
+    if(manager && !manager.statusBarHidden &&
+       (direction==UIInterfaceOrientationPortrait ||
+        direction==UIInterfaceOrientationPortraitUpsideDown)) {
+        CGRect bar=[host convertRect:manager.statusBarFrame fromCoordinateSpace:scene.coordinateSpace];
+        if(OrbitValidFrame(bar) && CGRectGetMinY(bar)<=CGRectGetMinY(bounds)+1) {
+            bar=CGRectIntersection(bar,bounds);
+            if(OrbitValidFrame(bar)) safe.top=MAX(safe.top,CGRectGetMaxY(bar)-CGRectGetMinY(bounds));
+        }
+    }
+    return safe;
 }
 static BOOL HostedSafeArea(UIViewController *window,CGRect frame,
                           UIInterfaceOrientation orientation,UIEdgeInsets *insets) {
@@ -263,12 +307,14 @@ static BOOL FullscreenGeometry(UIViewController *window,CGRect *frame,UIInterfac
     UIInterfaceOrientation direction=scene.interfaceOrientation;
     if(!host || !scene || !OrbitValidFrame(bounds) || direction<UIInterfaceOrientationPortrait ||
        direction>UIInterfaceOrientationLandscapeRight) return NO;
-    UIEdgeInsets safe=host.safeAreaInsets;
+    NSString *bundle=[(id)SceneController(window) bundleId];
+    BOOL enhanced=UIKitTopInsetEnhanced(bundle);
+    UIEdgeInsets safe=enhanced?HostUIKitSafeInsets(host):host.safeAreaInsets;
     if(!isfinite(safe.top) || !isfinite(safe.left) || !isfinite(safe.bottom) || !isfinite(safe.right) ||
        safe.top<0 || safe.left<0 || safe.bottom<0 || safe.right<0 ||
        safe.top+safe.bottom>bounds.size.height || safe.left+safe.right>bounds.size.width) return NO;
     BOOL ready=InitialSceneWindow!=window && [objc_getAssociatedObject(window,&ViewportReadyKey) boolValue];
-    CGRect viewport=GuestViewport(bounds,safe,ready && !GuestOwnsTopInset([(id)SceneController(window) bundleId]));
+    CGRect viewport=GuestViewport(bounds,safe,ready && !GuestOwnsTopInset(bundle));
     if(!OrbitValidFrame(viewport)) return NO;
     *frame=(CGRect){CGPointZero,viewport.size};
     if(UIInterfaceOrientationIsLandscape(direction)) frame->size=CGSizeMake(viewport.size.height,viewport.size.width);
@@ -276,7 +322,9 @@ static BOOL FullscreenGeometry(UIViewController *window,CGRect *frame,UIInterfac
         CGRect physicalSafe=CGRectMake(bounds.origin.x+safe.left,bounds.origin.y+safe.top,
             bounds.size.width-safe.left-safe.right,bounds.size.height-safe.top-safe.bottom);
         if(!OrbitInsetsInViewport(physicalSafe,viewport,&safe)) return NO;
-    } else {
+    } else if(!enhanced) {
+        // UIKit mode prefers the physical UIWindow inset at startup. A stale
+        // hosted parent must not erase its top inset before the Guest lays out.
         HostedSafeArea(window,*frame,direction,&safe);
     }
     *orientation=direction;*insets=safe;
@@ -298,6 +346,10 @@ static void RecordGeometry(NSString *stage,UIViewController *window,id settings)
     UIWindow *host=window.view.window ?: window.parentViewController.view.window;
     NSMutableDictionary *details=[@{@"stage":stage,@"sample":@(count+1),
         @"geometryPolicy":@"per-app-viewport-v6",
+        @"uikitSafeAreaExperiment":@(UIKitTopInsetEnhanced([(id)scene bundleId])),
+        @"effectiveHostInsets":NSStringFromUIEdgeInsets(
+            UIKitTopInsetEnhanced([(id)scene bundleId]) && host?
+            HostUIKitSafeInsets(host):host?host.safeAreaInsets:UIEdgeInsetsZero),
         @"viewportReady":@([objc_getAssociatedObject(window,&ViewportReadyKey) boolValue]),
         @"appOwnsTopInset":@(GuestOwnsTopInset([(id)scene bundleId])),
         @"decoratedFrame":NSStringFromCGRect(window.view.frame),
@@ -315,7 +367,8 @@ static void RecordGeometry(NSString *stage,UIViewController *window,id settings)
         @"orientation":@(host.windowScene.interfaceOrientation)} mutableCopy];
     CGRect frame;UIInterfaceOrientation orientation;UIEdgeInsets insets;
     if(FullscreenGeometry(window,&frame,&orientation,&insets)) {
-        details[@"insetSource"]=HostedSafeArea(window,frame,orientation,&insets)?@"hosting-viewport":@"host-fallback";
+        details[@"insetSource"]=UIKitTopInsetEnhanced([(id)scene bundleId])?@"uikit-window":
+            (HostedSafeArea(window,frame,orientation,&insets)?@"hosting-viewport":@"host-fallback");
         details[@"resolvedInsets"]=NSStringFromUIEdgeInsets(insets);
     }
     if(hosting && parent && host && hosting.window==host && parent.window==host)
@@ -339,6 +392,22 @@ static void RecordGeometry(NSString *stage,UIViewController *window,id settings)
         details[@"statusBarHeight"]=@([(id)settings statusBarHeight]);
     if(OrbitMethodMatches(cls,@"statusBarAvoidanceFrame",@encode(CGRect),@[]))
         details[@"statusBarAvoidanceFrame"]=NSStringFromCGRect([(id)settings statusBarAvoidanceFrame]);
+    // Compare the desired mutable transaction with the FBScene's last exposed
+    // settings. On the iOS 18+ hosting path these are not necessarily the same.
+    id presenter=[(id)scene presenter];
+    id remote=[presenter respondsToSelector:@selector(scene)]?[presenter scene]:nil;
+    id committed=[remote respondsToSelector:NSSelectorFromString(@"settings")]?
+        ((id(*)(id,SEL))objc_msgSend)(remote,NSSelectorFromString(@"settings")):nil;
+    Class committedClass=object_getClass(committed);
+    if(committed) {
+        details[@"remoteSettingsClass"]=NSStringFromClass(committedClass);
+        if(OrbitMethodMatches(committedClass,@"frame",@encode(CGRect),@[]))
+            details[@"remoteFrame"]=NSStringFromCGRect([(id)committed frame]);
+        for(NSString *name in @[@"peripheryInsets",@"safeAreaInsetsPortrait",@"safeAreaEdgeInsets"])
+            if(OrbitMethodMatches(committedClass,name,@encode(UIEdgeInsets),@[]))
+                details[ [@"remote." stringByAppendingString:name] ]=
+                    NSStringFromUIEdgeInsets(((UIEdgeInsets(*)(id,SEL))objc_msgSend)(committed,NSSelectorFromString(name)));
+    }
     [LCOrbitLog appendEvent:@"multitask-geometry-v2" details:details kind:@"runtime"];
 }
 static void ApplyGeometry(UIViewController *window,id settings,CGRect frame,UIInterfaceOrientation orientation,UIEdgeInsets insets) {
@@ -355,13 +424,21 @@ static void ApplyGeometry(UIViewController *window,id settings,CGRect frame,UIIn
     }
     // Decorated LC windows disable the Guest status bar. Fullscreen Guests
     // need normal status-bar layout as well as safe-area insets and host metrics.
-    if([settings respondsToSelector:@selector(setStatusBarDisabled:)]) [settings setStatusBarDisabled:NO];
+    // Landscape is the exception: iOS draws no status bar there, so a portrait-
+    // shaped bar copied from the host would land on the right edge as stray
+    // battery/signal/time glyphs inside the Guest window.
+    BOOL landscape=UIInterfaceOrientationIsLandscape(orientation);
+    if([settings respondsToSelector:@selector(setStatusBarDisabled:)]) [settings setStatusBarDisabled:landscape];
+    if(landscape) {
+        if([settings respondsToSelector:@selector(setStatusBarHeight:)]) [settings setStatusBarHeight:0];
+        if([settings respondsToSelector:@selector(setStatusBarAvoidanceFrame:)]) [settings setStatusBarAvoidanceFrame:CGRectZero];
+    }
     UIWindow *host=window.view.window ?: window.parentViewController.view.window;
     UIStatusBarManager *manager=host.windowScene.statusBarManager;
     if(manager) {
         CGRect avoidance=CGRectZero;
         CGRect bar=manager.statusBarFrame;
-        if(!manager.statusBarHidden && OrbitValidFrame(bar)) {
+        if(!manager.statusBarHidden && !landscape && OrbitValidFrame(bar)) {
             avoidance=[host convertRect:bar fromCoordinateSpace:host.windowScene.coordinateSpace];
             UIView *hosting=[(id)SceneController(window) contentView];
             if(hosting.window==host && OrbitValidFrame(hosting.bounds) && CGAffineTransformIsIdentity(hosting.transform))
@@ -431,6 +508,22 @@ static void LayoutFullscreen(UIViewController *window) {
         objc_setAssociatedObject(window,&ConstraintsKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
+static NSString *UIKitGeometrySignature(UIViewController *window) {
+    if(!NSThread.isMainThread || !Fullscreen() || OrbitPiPProtectedWindow(window)) return nil;
+    UIViewController *scene=SceneController(window);
+    if(!UIKitTopInsetEnhanced([(id)scene bundleId]) ||
+       ![objc_getAssociatedObject(window,&ViewportReadyKey) boolValue]) return nil;
+    UIWindow *host=window.view.window ?: window.parentViewController.view.window;
+    if(!host || window.view.hidden || !window.view.window) return nil;
+    CGRect frame;UIInterfaceOrientation orientation;UIEdgeInsets insets;
+    if(!FullscreenGeometry(window,&frame,&orientation,&insets)) return nil;
+    UIStatusBarManager *bar=host.windowScene.statusBarManager;
+    // Include status-bar geometry because UIKit may resolve it independently
+    // from the ordinary safeAreaInsets callback.
+    return [NSString stringWithFormat:@"host=%p frame=%@ orientation=%ld insets=%@ status=%@ hidden=%d",
+        host,NSStringFromCGRect(frame),(long)orientation,NSStringFromUIEdgeInsets(insets),
+        NSStringFromCGRect(bar?bar.statusBarFrame:CGRectZero),bar?bar.statusBarHidden:YES];
+}
 static void UpdateScene(UIViewController *window,id baseSettings) {
     if(!NSThread.isMainThread || OrbitPiPProtectedWindow(window)) return;
     LayoutFullscreen(window);
@@ -440,6 +533,12 @@ static void UpdateScene(UIViewController *window,id baseSettings) {
     RecordGeometry(@"layout",window,nil);
     UIViewController *scene=SceneController(window);
     if(!scene) return;
+    // Remember only the resolved UIKit experiment geometry. A later host safe
+    // area change can then be resent once without spinning on layout callbacks.
+    if(UIKitTopInsetEnhanced([(id)scene bundleId]) &&
+       [objc_getAssociatedObject(window,&ViewportReadyKey) boolValue])
+        objc_setAssociatedObject(window,&UIKitSyncSignatureKey,
+            UIKitGeometrySignature(window),OBJC_ASSOCIATION_COPY_NONATOMIC);
     __weak UIViewController *weakWindow=window;
     [(id)scene updateSettingsWithBlock:^(id settings) {
         UIViewController *strongWindow=weakWindow;
@@ -454,6 +553,40 @@ static void UpdateScene(UIViewController *window,id baseSettings) {
         [settings setForeground:YES];
         ApplyGeometry(strongWindow,settings,frame,orientation,insets);
     }];
+}
+// A one-way, per-App experiment: only resend after the resolved host geometry
+// actually changes. Never move the physical Guest window or synthesize insets.
+static void UIKitResyncIfChanged(UIViewController *window,NSString *trigger) {
+    NSString *signature=UIKitGeometrySignature(window);
+    if(!signature) return;
+    NSString *previous=objc_getAssociatedObject(window,&UIKitSyncSignatureKey);
+    if([previous isEqualToString:signature]) return;
+    UIViewController *scene=SceneController(window);
+    [LCOrbitLog appendEvent:@"uikit-host-safe-area-change"
+        details:@{@"guestBundle":[(id)scene bundleId]?:@"unknown",
+                  @"trigger":trigger?:@"unknown",@"previous":previous?:@"none",
+                  @"resolved":signature} kind:@"runtime"];
+    RecordGeometry(@"uikit-before-resync",window,nil);
+    // UpdateScene caches the new signature before touching the FBScene. If the
+    // remote update itself causes another UIKit layout pass it cannot loop.
+    UpdateScene(window,nil);
+    RecordGeometry(@"uikit-after-resync",window,nil);
+}
+static void UIKitScheduleGeometryProbe(UIViewController *window,NSTimeInterval delay,NSString *trigger) {
+    if(!NSThread.isMainThread || !Fullscreen() || OrbitPiPProtectedWindow(window) ||
+       !UIKitTopInsetEnhanced([(id)SceneController(window) bundleId])) return;
+    if(delay<=0 && objc_getAssociatedObject(window,&UIKitSyncPendingKey)) return;
+    if(delay<=0) objc_setAssociatedObject(window,&UIKitSyncPendingKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIViewController *weakWindow=window;
+    void (^probe)(void)=^{
+        UIViewController *strongWindow=weakWindow;
+        if(!strongWindow) return;
+        if(delay<=0) objc_setAssociatedObject(strongWindow,&UIKitSyncPendingKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        UIKitResyncIfChanged(strongWindow,trigger);
+    };
+    if(delay<=0) dispatch_async(dispatch_get_main_queue(),probe);
+    else dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay*NSEC_PER_SEC)),
+                        dispatch_get_main_queue(),probe);
 }
 static void SceneSettings(id scene,SEL selector,void (^block)(id)) {
     UIViewController *window=[scene delegate];
@@ -534,6 +667,12 @@ static void PresenterReady(id scene,SEL selector) {
         RecordGeometry(@"presenter-mounted",window,nil);
         [window.view layoutIfNeeded];
         UpdateScene(window,nil);
+        // On iOS 27 the host UIWindow may resolve its Dynamic Island safe
+        // area after FBScene's first configure/activation transaction. Only
+        // the explicit per-App UIKit experiment runs these bounded checks.
+        UIKitScheduleGeometryProbe(window,.2,@"presenter+0.2s");
+        UIKitScheduleGeometryProbe(window,.8,@"presenter+0.8s");
+        UIKitScheduleGeometryProbe(window,2.0,@"presenter+2.0s");
     }
     Class automatic=NSClassFromString(@"LCOrbitAutomaticPiP");
     SEL refresh=NSSelectorFromString(@"refresh");
@@ -545,6 +684,8 @@ static void RestoreAppearance(UIViewController *window) {
     NSDictionary *snapshot=objc_getAssociatedObject(window,&SnapshotKey);
     if(!snapshot) return;
     objc_setAssociatedObject(window,&ViewportReadyKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(window,&UIKitSyncSignatureKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(window,&UIKitSyncPendingKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     PositionHostingView(window,NO);
     [NSLayoutConstraint deactivateConstraints:[(id)window activatedVerticalConstraints]?:@[]];
     [(id)window setActivatedVerticalConstraints:@[]];
@@ -588,6 +729,20 @@ static void SetVisible(UIViewController *window,SEL selector,BOOL visible) {
     window.view.alpha=visible?1:0;
     window.view.hidden=!visible;
 }
+static void NotifyReactivatedGuest(UIViewController *window) {
+    if(!Fullscreen() || !window || OrbitPiPProtectedWindow(window)) return;
+    id scene=SceneController(window);
+    NSString *bundle=[scene bundleId];
+    NSString *container=[scene dataUUID];
+    if(![bundle isEqualToString:@"com.bd.iphone.super.app"] ||
+       !UIKitTopInsetEnhanced(bundle) || !container.length) return;
+    // Activation changes the host's remote scene, not necessarily the Guest's
+    // UIApplication state. Wake the correct LiveProcess after that transaction.
+    [LCOrbitGuestUIKitDiagnostics notifyGuestActivatedBundle:bundle container:container];
+    [LCOrbitLog appendEvent:@"guest-uikit-activation-sent" details:@{
+        @"guestBundle":bundle,@"guestContainer":container,
+        @"trigger":@"host-task-activation"} kind:@"runtime"];
+}
 static void Activate(UIViewController *window,SEL selector) {
     if(![LCOrbitMultitask isEnabled] || OrbitPiPProtectedWindow(window)) return;
     if(Fullscreen()) for(UIViewController *other in [LCOrbitMultitask windows])
@@ -595,7 +750,10 @@ static void Activate(UIViewController *window,SEL selector) {
     SetVisible(window,selector,YES);
     [window.view.superview bringSubviewToFront:window.view];
     [LCOrbitMultitask didActivateWindow:window];
-    if(Fullscreen()) UpdateScene(window,nil);
+    if(Fullscreen()) {
+        UpdateScene(window,nil);
+        NotifyReactivatedGuest(window);
+    }
 }
 static id InitWindow(id __attribute__((ns_consumed)) self,SEL selector,NSString *name,NSString *bundle,NSString *container,UIViewController *root) __attribute__((ns_returns_retained));
 static id InitWindow(id __attribute__((ns_consumed)) self,SEL selector,NSString *name,NSString *bundle,NSString *container,UIViewController *root) {
@@ -639,9 +797,14 @@ static void Settings(UIViewController *window,SEL selector,id scene,id settings,
 }
 static void Layout(UIViewController *window,SEL selector) {
     ((void(*)(id,SEL))OriginalLayout)(window,selector);
-    if(Fullscreen()) LayoutFullscreen(window);
+    if(Fullscreen()) {
+        LayoutFullscreen(window);
+        // Never push FBScene settings synchronously from UIKit's layout pass.
+        UIKitScheduleGeometryProbe(window,0,@"host-layout");
+    }
 }
 static void Exited(UIViewController *window,SEL selector,id scene) {
+    if([LCOrbitTaskSwitcher isPresentingWindow:window]) [LCOrbitTaskSwitcher dismiss];
     BOOL managed=Fullscreen();
     ((void(*)(id,SEL,id))OriginalExit)(window,selector,scene);
     if(![(id)scene isAppRunning]) {
@@ -748,7 +911,10 @@ static void HostingBringToFront(UIView *hosting,SEL selector,UIView *view) {
         if(Fullscreen()) for(UIViewController *other in [LCOrbitMultitask windows])
             SetVisible(other,selector,other==window);
         [LCOrbitMultitask didActivateWindow:window];
-        if(Fullscreen()) UpdateScene(window,nil);
+        if(Fullscreen()) {
+            UpdateScene(window,nil);
+            NotifyReactivatedGuest(window);
+        }
         break;
     }
 }
@@ -794,15 +960,56 @@ static void PiPStopped(id manager,SEL selector,id controller) {
     dispatch_async(dispatch_get_main_queue(),^{[LCOrbitMultitask refreshPresentation];});
 }
 
+static void PiPStarting(id manager,SEL selector,id controller) {
+    [LCOrbitTaskSwitcher dismiss];
+    ((void(*)(id,SEL,id))OriginalPiPStarting)(manager,selector,controller);
+}
+
 @implementation LCOrbitMultitask (Presentation)
++ (BOOL)requiresUpdatedNativeHost {
+    if(@available(iOS 16.1,*)) {} else return NO;
+    if(!UIApplication.sharedApplication.supportsMultipleScenes) return NO;
+    Class manager=HostClass(@"MultitaskWindowManager");
+    return ![manager respondsToSelector:NSSelectorFromString(@"orbitSupportsNativeTaskWindows")];
+}
 // Historical UI API reports the switch, not whether the Guest owns the inset.
++ (NSInteger)topInsetModeForBundle:(NSString *)bundle {
+    if(PhysicalTopAvoidanceEnabled(bundle)) return 2;
+    return UIKitTopInsetEnhanced(bundle)?1:0;
+}
++ (void)setTopInsetMode:(NSInteger)mode forBundle:(NSString *)bundle {
+    if(!bundle.length || mode<0 || mode>2) return;
+    // Mutually exclusive modes: default, full-window UIKit recovery, legacy
+    // physical avoidance. Never change settings for unrelated installations.
+    [LCOrbitStorage setObject:@(mode==2)
+                      forKey:[@"guestOwnTopInset." stringByAppendingString:bundle]
+                      module:@"LCFloatingMenu"];
+    [LCOrbitStorage setObject:@(mode==1)
+                      forKey:[@"uikitTopInset." stringByAppendingString:bundle]
+                      module:@"LCFloatingMenu"];
+    for(UIViewController *window in [self windows])
+        if([[(id)SceneController(window) bundleId] isEqual:bundle]) {
+            objc_setAssociatedObject(window,&GeometryLogKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(window,&UIKitSyncSignatureKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    [LCOrbitGuestUIKitDiagnostics synchronizeUIKitModesToGuests];
+    [LCOrbitLog appendEvent:@"guest-top-inset-mode"
+                   details:@{@"guestBundle":bundle,@"mode":@(mode),
+                       @"physicalTopAvoidanceEnabled":@(mode==2),
+                       @"uikitSafeAreaExperiment":@(mode==1),
+                       @"appOwnsTopInset":@(mode!=2)} kind:@"runtime"];
+    [self refreshPresentation];
+}
 + (BOOL)usesAppTopInsetForBundle:(NSString *)bundle { return PhysicalTopAvoidanceEnabled(bundle); }
 + (void)setUsesAppTopInset:(BOOL)enabled forBundle:(NSString *)bundle {
     if(!bundle.length) return;
     [LCOrbitStorage setObject:@(enabled) forKey:[@"guestOwnTopInset." stringByAppendingString:bundle] module:@"LCFloatingMenu"];
     for(UIViewController *window in [self windows])
-        if([[(id)SceneController(window) bundleId] isEqual:bundle])
+        if([[(id)SceneController(window) bundleId] isEqual:bundle]) {
             objc_setAssociatedObject(window,&GeometryLogKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(window,&UIKitSyncSignatureKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    [LCOrbitGuestUIKitDiagnostics synchronizeUIKitModesToGuests];
     [LCOrbitLog appendEvent:@"guest-top-inset-mode" details:@{@"guestBundle":bundle,@"physicalTopAvoidanceEnabled":@(enabled),@"appOwnsTopInset":@(GuestOwnsTopInset(bundle))} kind:@"runtime"];
     [self refreshPresentation];
 }
@@ -881,6 +1088,8 @@ static void PiPStopped(id manager,SEL selector,id controller) {
     Replace(parametersClass,@"updateSettingsWithBlock:",(IMP)InitialSceneSettings,&OriginalInitialSettings);
     Replace(sceneClass,@"setUpAppPresenter",(IMP)PresenterReady,&OriginalPresenter);
     Class pipClass=HostClass(@"PiPManager");
+    if(OrbitMethodMatches(pipClass,@"pictureInPictureControllerWillStartPictureInPicture:",@encode(void),@[@"@"]))
+        Replace(pipClass,@"pictureInPictureControllerWillStartPictureInPicture:",(IMP)PiPStarting,&OriginalPiPStarting);
     if(OrbitMethodMatches(pipClass,@"pictureInPictureControllerDidStopPictureInPicture:",@encode(void),@[@"@"]))
         Replace(pipClass,@"pictureInPictureControllerDidStopPictureInPicture:",(IMP)PiPStopped,&OriginalPiPStopped);
     installed=YES;

@@ -10,11 +10,7 @@ import SwiftUI
 struct LiveContainerSwiftUIApp : SwiftUI.App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
-    @MainActor private static var libraryLoadStarted = false
-    @MainActor static func loadLibrary() async {
-        guard !libraryLoadStarted else { return }
-        libraryLoadStarted = true
-        await Task.yield()
+    init() {
         let fm = FileManager()
         var tempAppDataFolderNames : [String] = []
         var tempTweakFolderNames : [String] = []
@@ -25,6 +21,11 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         var tempURLSchemes: Set<String>? = DataManager.shared.model.multiLCStatus != 2 ? Set() : nil
 
         do {
+            // Apps whose folder could not be deleted are tombstoned so they stop
+            // coming back on every launch. Prune the list as folders disappear.
+            let tombstones = LCUninstallRepair.tombstones()
+            var presentFolders: Set<String> = []
+
             // load apps
             try fm.createDirectory(at: LCPath.bundlePath, withIntermediateDirectories: true)
             let appDirs = try fm.contentsOfDirectory(atPath: LCPath.bundlePath.path)
@@ -32,7 +33,10 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                 if !appDir.hasSuffix(".app") {
                     continue
                 }
-                await Task.yield()
+                presentFolders.insert(appDir)
+                if tombstones.contains(appDir) {
+                    continue
+                }
                 let newApp = LCAppInfo(bundlePath: "\(LCPath.bundlePath.path)/\(appDir)")!
                 newApp.relativeBundlePath = appDir
                 newApp.isShared = false
@@ -54,7 +58,10 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     if !appDir.hasSuffix(".app") {
                         continue
                     }
-                    await Task.yield()
+                    presentFolders.insert(appDir)
+                    if tombstones.contains(appDir) {
+                        continue
+                    }
                     let newApp = LCAppInfo(bundlePath: "\(LCPath.lcGroupBundlePath.path)/\(appDir)")!
                     newApp.relativeBundlePath = appDir
                     newApp.isShared = true
@@ -70,6 +77,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     }
                 }
             }
+            LCUninstallRepair.pruneTombstones(presentFolders: presentFolders)
             // load document folders
             try fm.createDirectory(at: LCPath.dataPath, withIntermediateDirectories: true)
             let dataDirs = try fm.contentsOfDirectory(atPath: LCPath.dataPath.path)
@@ -104,13 +112,11 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         if let tempURLSchemes {
             UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
         }
-        DataManager.shared.model.registryLoading = false
     }
     
     var body: some Scene {
         WindowGroup(id: "Main") {
-            StrataLibraryLoadingView()
-                .task { await Self.loadLibrary() }
+            LCTabView()
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .environmentObject(DataManager.shared.model)
                 .environmentObject(LCAppSortManager.shared)
@@ -126,18 +132,4 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         }
     }
     
-}
-
-private struct StrataLibraryLoadingView: View {
-    @ObservedObject private var model = DataManager.shared.model
-    var body: some View {
-        Group {
-            // Readiness barrier stays: the launcher must not reconcile saved layouts against an empty registry.
-            // Only the visible spinner/text is gone; a plain dark placeholder covers the short load.
-            if model.registryLoading {
-                Color.black.ignoresSafeArea()
-                    .accessibilityElement().accessibilityLabel("Opening your library")
-            } else { LCTabView() }
-        }
-    }
 }

@@ -5,24 +5,8 @@
 //  Created by s s on 2026/3/20.
 //
 
+import Darwin
 import LocalAuthentication
-
-// MARK: - 固定 key 的本地化查表
-
-/// 用写死的 key 查 Localizable 表。
-///
-/// 带插值的字面量交给编译器抽取时，键名（%lld / %@ / %1$@ …）由它自己决定，跨 Xcode 版本还可能变化；
-/// 这里把 key 固定下来，中文译文由 `Resources/Strata2-zh-Hans.xcstrings-fragment.json` 在构建前合并进 catalog。
-/// `fallback` 是英文兜底文案，当 catalog 里没有该 key 时直接显示英文，避免把裸 key 暴露到界面上。
-func LCStr(_ key: String, _ fallback: String) -> String {
-    let value = key.loc
-    return value == key ? fallback : value
-}
-
-/// 带格式参数的版本，`key` 对应的译文需包含相同数量的格式符（如 `%lld`、`%@`、`%1$@`）。
-func LCStr(_ key: String, _ fallback: String, _ args: CVarArg...) -> String {
-    String(format: LCStr(key, fallback), arguments: args)
-}
 
 extension LCUtils {
     public static let appGroupUserDefault = UserDefaults.init(suiteName: LCSharedUtils.appGroupID()) ?? UserDefaults.standard
@@ -181,8 +165,41 @@ extension LCUtils {
         case .ADP:
             return "ADP"
         default:
-            return "Unknown Store".loc
+            return "Unknown Store"
         }
+    }
+    
+    /// URL schemes that can wake a store up. AltStore registers exactly two in its Info.plist
+    /// ("altstore" and "altstore-com.rileytestut.AltStore"), so there is no "classic" variant
+    /// to probe — older AltStore builds answered on "altstore" too.
+    public static func storeEnableJITSchemes(forAltStore isAltStore: Bool) -> [String] {
+        return isAltStore ? ["altstore"] : ["sidestore"]
+    }
+    
+    /// Same list, used when the store has to hand over a signing certificate.
+    public static func storeCertificateSchemes(forAltStore isAltStore: Bool) -> [String] {
+        return isAltStore ? ["altstore"] : ["sidestore"]
+    }
+    
+    /// AltStore cannot be asked to enable JIT over a URL. EnableJITOperation.swift opens the
+    /// target app itself and then sends EnableUnsignedCodeExecutionRequest(processName:) to
+    /// AltServer, which attaches over the network — so the switch has to be flipped by hand
+    /// from AltStore's UI while AltServer runs on the same Wi-Fi.
+    public static let altStoreManualJITHint = """
+    已切到 AltStore。请长按 LiveContainer → 开启 JIT（AltServer 需与手机在同一 Wi-Fi），然后切回这里，正在等待 JIT 的 App 会自己继续。
+    """
+    
+    /// SideStore keeps answering on sidestore://enable-jit, so only AltStore needs the manual path.
+    public static func storeNeedsManualJIT(forAltStore isAltStore: Bool) -> Bool {
+        return isAltStore
+    }
+    
+    /// "LCLaunchExtensionFileBookmark" is one-shot state: ShareExtension and the multi-LC packer
+    /// write it, but nothing ever removes it. Once the temporary IPA behind it is gone, every
+    /// later "open this IPA with LiveContainer" dies on that dead entry with
+    /// NSFileReadNoSuchFileError ("file does not exist"), so drop it whenever it stops resolving.
+    public static func clearLaunchExtensionFileBookmark() {
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCLaunchExtensionFileBookmark")
     }
     
     public static func removeAppKeychain(dataUUID label: String) {
@@ -237,10 +254,6 @@ extension LCUtils {
             return false
         }
         
-        if jitEnabler == .BuiltIn {
-            onServerMessage?(LCStr("strata.jit.builtInRequiresLiveProcess", "Built-in JIT must launch into a LiveProcess guest. Return to the library and retry Launch with JIT."))
-            return false
-        }
         if(jitEnabler == .SideJITServer){
             guard
                   let sideJITServerAddress = groupUserDefaults.string(forKey: "LCSideJITServerAddress"),
@@ -249,20 +262,20 @@ extension LCUtils {
                 return false
             }
             
-            onServerMessage?(LCStr("strata.jit.vpnHint", "Please make sure the VPN is connected if the server is not in your local network."))
+            onServerMessage?("Please make sure the VPN is connected if the server is not in your local network.")
             
             do {
                 let launchJITUrlStr = "\(sideJITServerAddress)/\(deviceUDID)/\(Bundle.main.bundleIdentifier ?? "")"
                 guard let launchJITUrl = URL(string: launchJITUrlStr) else { return false }
                 let session = URLSession.shared
                 
-                onServerMessage?(LCStr("strata.jit.contactSideJIT", "Contacting SideJITServer at %@...", sideJITServerAddress))
+                onServerMessage?("Contacting SideJITServer at \(sideJITServerAddress)...")
                 let request = URLRequest(url: launchJITUrl)
                 let (data, _) = try await session.data(for: request)
                 onServerMessage?(String(decoding: data, as: UTF8.self))
                 
             } catch {
-                onServerMessage?(LCStr("strata.jit.contactSideJITFailed", "Failed to contact SideJITServer: %@", String(describing: error)))
+                onServerMessage?("Failed to contact SideJITServer: \(error)")
             }
             
             return false
@@ -272,11 +285,11 @@ extension LCUtils {
                 JITStresmerEBAddress = "http://[fd00::]:9172"
             }
             
-            onServerMessage?(LCStr("strata.jit.vpnHint", "Please make sure the VPN is connected if the server is not in your local network."))
+            onServerMessage?("Please make sure the VPN is connected if the server is not in your local network.")
             
             do {
                 
-                onServerMessage?(LCStr("strata.jit.contactEB", "Contacting JitStreamer-EB server at %@...", JITStresmerEBAddress))
+                onServerMessage?("Contacting JitStreamer-EB server at \(JITStresmerEBAddress)...")
                 
                 let session = URLSession.shared
                 let decoder = JSONDecoder()
@@ -286,16 +299,16 @@ extension LCUtils {
                 let mountRequest = URLRequest(url: mountStatusUrl)
                 
                 // check mount status
-                onServerMessage?(LCStr("strata.jit.checkingMount", "Checking mount status..."))
+                onServerMessage?("Checking mount status...")
                 let (mountData, _) = try await session.data(for: mountRequest)
                 let mountResponseObj = try decoder.decode(JITStreamerEBMountResponse.self, from: mountData)
                 guard mountResponseObj.ok else {
-                    onServerMessage?(mountResponseObj.error ?? LCStr("strata.jit.mountUnknownError", "Mounting failed with unknown error."))
+                    onServerMessage?(mountResponseObj.error ?? "Mounting failed with unknown error.")
                     return false
                 }
                 if mountResponseObj.mounting {
-                    onServerMessage?(LCStr("strata.jit.mountingDdi", "Your device is currently mounting the developer disk image. Leave your device on and connected. Once this finishes, you can run JitStreamer again."))
-                    onServerMessage?(LCStr("strata.jit.checkMountStatus", "Check %@/mount_status for mounting status.", JITStresmerEBAddress))
+                    onServerMessage?("Your device is currently mounting the developer disk image. Leave your device on and connected. Once this finishes, you can run JitStreamer again.")
+                    onServerMessage?("Check \(JITStresmerEBAddress)/mount_status for mounting status.")
                     if let mountStatusUrl = URL(string: "\(JITStresmerEBAddress)/mount_status") {
                         await UIApplication.shared.open(mountStatusUrl)
                     }
@@ -304,17 +317,17 @@ extension LCUtils {
                 
                 // open safari to use /launch_app api
                 if let mountStatusUrl = URL(string: "\(JITStresmerEBAddress)/launch_app/\(Bundle.main.bundleIdentifier!)") {
-                    onServerMessage?(LCStr("strata.jit.continueInBrowser", "JIT acquisition will continue in the default browser."))
+                    onServerMessage?("JIT acquisition will continue in the default browser.")
                     await UIApplication.shared.open(mountStatusUrl)
                 }
                 return false
                 
                 
             } catch {
-                onServerMessage?(LCStr("strata.jit.contactEBFailed", "Failed to contact JitStreamer-EB server: %@", String(describing: error)))
+                onServerMessage?("Failed to contact JitStreamer-EB server: \(error)")
             }
         } else if jitEnabler == .StosDebug || jitEnabler == .StosDebugLC {
-            guard let appName else { onServerMessage?(LCStr("strata.jit.noAppName", "Unable to get App Name, Please try again.")); return false }
+            guard let appName else { onServerMessage?("Unable to get App Name, Please try again."); return false }
             var launchURLStr = "stosdebug://enableJIT?bundleId=\(Bundle.main.bundleIdentifier!)&appName=\(appName)"
             
             if let script = script, !script.isEmpty {
@@ -339,12 +352,12 @@ extension LCUtils {
                     }
                 }
                 guard let appToLaunch else {
-                    onServerMessage?(LCStr("strata.jit.stosDebugMissing", "StosDebug is not installed in LiveContainer."))
+                    onServerMessage?("StosDebug is not installed in LiveContainer.")
                     return false
                 }
                 
                 if !appToLaunch.uiIsShared {
-                    onServerMessage?(LCStr("strata.jit.stosDebugNotShared", "StosDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue."))
+                    onServerMessage?("StosDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue.")
                     return false
                 }
                 // check if stosdebug is already running
@@ -358,7 +371,7 @@ extension LCUtils {
                     }
                 }
                 guard let freeScheme else {
-                    onServerMessage?(LCStr("strata.jit.noFreeContainer", "No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT."))
+                    onServerMessage?("No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT.")
                     return false
                 }
                 
@@ -366,11 +379,11 @@ extension LCUtils {
                 LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
                 LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
                 LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
-                onServerMessage?(LCStr("strata.jit.continueInAnotherLC", "JIT acquisition will continue in another LiveContainer."))
+                onServerMessage?("JIT acquisition will continue in another LiveContainer.")
                 
                 await UIApplication.shared.open(launchURL)
             } else {
-                onServerMessage?(LCStr("strata.jit.continueInStosDebug", "JIT acquisition will continue in StosDebug."))
+                onServerMessage?("JIT acquisition will continue in StosDebug.")
                 
                 await UIApplication.shared.open(URL(string: launchURLStr)!)
             }
@@ -400,12 +413,12 @@ extension LCUtils {
                     }
                 }
                 guard let appToLaunch else {
-                    onServerMessage?(LCStr("strata.jit.stikDebugMissing", "StikDebug is not installed in LiveContainer."))
+                    onServerMessage?("StikDebug is not installed in LiveContainer.")
                     return false
                 }
                 
                 if !appToLaunch.uiIsShared {
-                    onServerMessage?(LCStr("strata.jit.stikDebugNotShared", "StikDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue."))
+                    onServerMessage?("StikDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue.")
                     return false
                 }
                 // check if stikdebug is already running
@@ -419,7 +432,7 @@ extension LCUtils {
                     }
                 }
                 guard let freeScheme else {
-                    onServerMessage?(LCStr("strata.jit.noFreeContainer", "No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT."))
+                    onServerMessage?("No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT.")
                     return false
                 }
                 
@@ -427,17 +440,43 @@ extension LCUtils {
                 LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
                 LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
                 LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
-                onServerMessage?(LCStr("strata.jit.continueInAnotherLC", "JIT acquisition will continue in another LiveContainer."))
+                onServerMessage?("JIT acquisition will continue in another LiveContainer.")
                 
             } else {
                 launchURL = URL(string: launchURLStr)!
-                onServerMessage?(LCStr("strata.jit.continueInStikDebug", "JIT acquisition will continue in StikDebug."))
+                onServerMessage?("JIT acquisition will continue in StikDebug.")
             }
             await UIApplication.shared.open(launchURL)
-        } else if jitEnabler == .SideStore {
-            onServerMessage?(LCStr("strata.jit.continueInSideStore", "JIT acquisition will continue in SideStore."))
-            let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)")!
-            await UIApplication.shared.open(launchURL)
+        } else if jitEnabler == .SideStore || jitEnabler == .AltStore {
+            // SideStore answers on sidestore://enable-jit and flips the bit on the asking
+            // process. AltStore has no such route at all: its EnableJITOperation launches the
+            // app and asks AltServer to attach to the process by name, so all we can do is
+            // bring AltStore forward and tell the user what to long-press.
+            let isAltStore = (jitEnabler == .AltStore)
+            let storeName = isAltStore ? "AltStore" : "SideStore"
+            var opened = false
+            if LCUtils.storeNeedsManualJIT(forAltStore: isAltStore) {
+                onServerMessage?(LCUtils.altStoreManualJITHint)
+                if let url = URL(string: "altstore://"), await UIApplication.shared.canOpenURL(url) {
+                    await UIApplication.shared.open(url)
+                    opened = true
+                }
+            } else {
+                onServerMessage?("JIT acquisition will continue in \(storeName).")
+                if let bundleId = Bundle.main.bundleIdentifier {
+                    for scheme in LCUtils.storeEnableJITSchemes(forAltStore: false) {
+                        guard let url = URL(string: "\(scheme)://enable-jit?bundle-id=\(bundleId)") else { continue }
+                        if await UIApplication.shared.canOpenURL(url) {
+                            await UIApplication.shared.open(url)
+                            opened = true
+                            break
+                        }
+                    }
+                }
+            }
+            if !opened {
+                onServerMessage?("\(storeName) is not installed. Choose StikDebug or the built-in JIT instead.")
+            }
         }
         return false
     }
@@ -542,6 +581,82 @@ extension LCUtils {
         
         Task {
             try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
+        }
+    }
+}
+
+/// Uninstall helpers.
+///
+/// Deleting a guest app means deleting its folder: the app list is rebuilt by
+/// scanning `Documents/Applications` (and the shared Applications folder) every
+/// launch, so there is no database record to drop. When the filesystem refuses
+/// the delete the entry would come back forever, which is what users reported as
+/// "this app cannot be uninstalled". These helpers retry once after repairing
+/// permissions, and when the folder still refuses to go away they record a
+/// tombstone so the list stops showing it while the leftover stays visible to the
+/// user instead of silently piling up.
+enum LCUninstallRepair {
+    static let tombstoneKey = "LCUninstallTombstones"
+
+    static func tombstones() -> Set<String> {
+        return Set(UserDefaults.standard.stringArray(forKey: tombstoneKey) ?? [])
+    }
+
+    static func addTombstone(_ folderName: String) {
+        guard !folderName.isEmpty else { return }
+        var set = tombstones()
+        set.insert(folderName)
+        UserDefaults.standard.set(Array(set), forKey: tombstoneKey)
+    }
+
+    /// Forget tombstones whose folder no longer exists, so a manual cleanup in the
+    /// Files app does not keep the entry buried forever.
+    static func pruneTombstones(presentFolders: Set<String>) {
+        let set = tombstones()
+        let kept = set.intersection(presentFolders)
+        if kept != set {
+            UserDefaults.standard.set(Array(kept), forKey: tombstoneKey)
+        }
+    }
+
+    /// Clear immutable / append-only flags and give the owner write permission back.
+    /// Bundles restored from a backup or carried over from another signing identity
+    /// can arrive read-only, which makes both the delete and any later metadata
+    /// write fail with EACCES.
+    static func makeWritable(_ path: String) {
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: path, isDirectory: &isDirectory) else { return }
+        let parent = (path as NSString).deletingLastPathComponent
+        chflags(parent, 0)
+        chmod(parent, mode_t(0o755))
+        chflags(path, 0)
+        chmod(path, mode_t(0o755))
+        guard isDirectory.boolValue, let enumerator = fm.enumerator(atPath: path) else { return }
+        for case let relative as String in enumerator {
+            let child = (path as NSString).appendingPathComponent(relative)
+            chflags(child, 0)
+            chmod(child, mode_t(0o755))
+        }
+    }
+
+    /// Removes a bundle, retrying once after a permission repair.
+    /// Returns true when the folder is gone afterwards.
+    static func removeBundle(atPath path: String, failure: inout String?) -> Bool {
+        do {
+            try FileManager.default.removeItem(atPath: path)
+            return true
+        } catch {
+            let firstMessage = error.localizedDescription
+            makeWritable(path)
+            do {
+                try FileManager.default.removeItem(atPath: path)
+                return true
+            } catch let secondError {
+                let message = secondError.localizedDescription
+                failure = message.isEmpty ? firstMessage : message
+                return false
+            }
         }
     }
 }
