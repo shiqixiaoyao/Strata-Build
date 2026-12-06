@@ -1,7 +1,3 @@
-# Build script: official LiveContainer + built-in StikJIT (headless + StikDebug),
-# NO embedded SideStore. Produces LiveContainer.ipa (the "二合一" clean build).
-set -e
-
 # copy lc
 wget https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
 chmod +x dylibify
@@ -10,67 +6,159 @@ brew install ldid
 # move lc to working folder
 mv "$archive_path.xcarchive/Products/Applications" Payload
 
-# --- Sign -------------------------------------------------------------------
-# Extensions MUST carry the real entitlements (app groups, increased-memory-limit,
-# keychain groups). Signing them with an empty entitlement set (-S"") makes the
-# extension install without its shared container, so the host cannot locate
-# LiveProcess.appex at runtime -> "helper extension was not found".
-find Payload -type d -name "_CodeSignature" -exec rm -rf {} + 2>/dev/null || true
-
+# --- App Group entitlements -------------------------------------------------
+# SideStore decides which App Group to register/assign by reading the target
+# bundle's entitlements. A payload that declares no
+# com.apple.security.application-groups makes it silently skip that step, the
+# profile then carries no group, and anything that needs the shared container
+# (the built-in store's Core Data database) fails on launch with
+# "App Group Container Inaccessible". Upstream releases sign the payload here;
+# reproduce that so SideStore can hand us a profile holding the group.
 ADHOC_APP_ENTITLEMENTS=.github/sidelc/LiveContainer_adhoc.xml
 
 write_appex_entitlements() {
-  appex_bundle_id="$1"
-  appex_out="$2"
-  # LiveProcess carries a richer set (increased-memory-limit, HealthKit, 128 keychain
-  # groups). Re-signing it with the generic four-key template wipes those.
-  case "$appex_bundle_id" in
-    *.LiveProcess)
-      if [ -f .github/sidelc/LiveProcess_adhoc.xml ]; then
-        sed "s/__APPEX_BUNDLE_ID__/$appex_bundle_id/" .github/sidelc/LiveProcess_adhoc.xml > "$appex_out"
-        return 0
-      fi
-      ;;
-  esac
-  cat > "$appex_out" <<PLIST
+  bundle_id="$1"
+  out="$2"
+  cat > "$out" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-	<string>AAAAA11111.${appex_bundle_id}</string>
+	<string>AAAAA11111.${bundle_id}</string>
 	<key>com.apple.developer.team-identifier</key>
 	<string>AAAAA11111</string>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.com.SideStore.SideStore</string>
-		<string>group.com.rileytestut.AltStore</string>
 	</array>
 	<key>get-task-allow</key>
+	<true/>
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<true/>
+	<key>com.apple.developer.kernel.extended-virtual-addressing</key>
+	<true/>
+	<key>com.apple.developer.kernel.increased-debugging-memory-limit</key>
 	<true/>
 </dict>
 </plist>
 PLIST
 }
 
-sign_app_groups() {
-  [ -f "$ADHOC_APP_ENTITLEMENTS" ] || return 0
+if [ -f "$ADHOC_APP_ENTITLEMENTS" ]; then
   ldid -S"$ADHOC_APP_ENTITLEMENTS" Payload/LiveContainer.app/LiveContainer
+
+  # Every embedded extension runs in its own process, so each one needs the
+  # group declared on its own executable for the store to assign one to it.
   for appex in Payload/LiveContainer.app/PlugIns/*.appex; do
-    [ -d "$appex" ] || continue
-    # The executable name may differ from the bundle name, so ask Info.plist.
+    appex_name=$(basename "$appex" .appex)
+    # The executable name is not always the bundle name: JITHelper.appex ships
+    # ShareExtension, so guessing from the folder name silently skips it.
     exe_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$appex/Info.plist" 2>/dev/null)
-    [ -n "$exe_name" ] || exe_name=$(basename "$appex" .appex)
-    [ -f "$appex/$exe_name" ] || continue
-    appex_bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$appex/Info.plist" 2>/dev/null)
-    [ -n "$appex_bundle_id" ] || appex_bundle_id="com.kdt.livecontainer.$exe_name"
-    write_appex_entitlements "$appex_bundle_id" "/tmp/ent_$exe_name.plist"
-    ldid -S"/tmp/ent_$exe_name.plist" "$appex/$exe_name"
+    [ -n "$exe_name" ] || exe_name="$appex_name"
+    exe="$appex/$exe_name"
+    [ -f "$exe" ] || continue
+    bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$appex/Info.plist" 2>/dev/null || true)
+    [ -n "$bundle_id" ] || bundle_id="com.kdt.livecontainer.$appex_name"
+    write_appex_entitlements "$bundle_id" "/tmp/ent_$appex_name.plist"
+    ldid -S"/tmp/ent_$appex_name.plist" "$exe"
   done
+fi
+
+# 扩展（.appex）与 SideStoreSupport.framework 都是独立 bundle：进程里 Bundle.main 指向它们自己，
+# 而这些 bundle 里没有任何 .lproj，于是扩展界面只能显示 key 原文（String.loc 的 en 兜底还会踩空）。
+# 把主 App 编译出的语言表按语言原样复制进去：中文系统走 zh-Hans，英文系统走 en。
+# 注意必须按语言一一对应，早先「两种语言都塞中文表」会让英文系统显示中文。
+APP_BUNDLE=./Payload/LiveContainer.app
+
+copy_lproj() {
+  dest="$1"
+  for loc in zh-Hans en; do
+    src="$APP_BUNDLE/$loc.lproj"
+    [ -d "$src" ] || continue
+    mkdir -p "$dest/$loc.lproj"
+    [ -f "$src/Localizable.strings" ] && cp "$src/Localizable.strings" "$dest/$loc.lproj/"
+    [ -f "$src/Localizable.stringsdict" ] && cp "$src/Localizable.stringsdict" "$dest/$loc.lproj/"
+  done
+  true
 }
 
-sign_app_groups
+for bundle in "$APP_BUNDLE"/PlugIns/*.appex "$APP_BUNDLE"/Frameworks/SideStoreSupport.framework; do
+  [ -d "$bundle" ] || continue
+  copy_lproj "$bundle"
+done
 
-# --- Package ----------------------------------------------------------------
+# temporarily move sidestore support framrwork to tmp before zip
+mkdir tmp
+mv Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework ./tmp
+
 zip -r "$scheme.ipa" "Payload" -x "._*" -x ".DS_Store" -x "__MACOSX"
-echo "Built $scheme.ipa (official LiveContainer + Strata/StikJIT engine, no SideStore)"
+
+mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
+
+# put sidestore related keys into Info.plist and settings bundle
+/usr/libexec/PlistBuddy -c 'Add :ALTAppGroups array' ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c 'Add :ALTAppGroups: string group.com.SideStore.SideStore' ./Payload/LiveContainer.app/Info.plist
+
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1 dict" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLName string com.kdt.livecontainer.sidestoreurlscheme" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes array" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string sidestore" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2 dict" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2:CFBundleURLName string com.kdt.livecontainer.sidestorebackupurlscheme" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2:CFBundleURLSchemes array" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2:CFBundleURLSchemes:0 string sidestore-com.kdt.livecontainer" ./Payload/LiveContainer.app/Info.plist
+
+/usr/libexec/PlistBuddy -c "Add :INIntentsSupported array" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :INIntentsSupported:0 string RefreshAllIntent" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :INIntentsSupported:1 string ViewAppIntent" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes array" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes:0 string RefreshAllIntent" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes:1 string ViewAppIntent" ./Payload/LiveContainer.app/Info.plist
+
+/usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Type string PSToggleSwitchSpecifier" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
+/usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Title string Open SideStore" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
+/usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Key string LCOpenSideStore" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
+/usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
+
+# download SideStore
+cd tmp
+wget https://github.com/LiveContainer/SideStore/releases/download/nightly/SideStore.ipa
+unzip SideStore.ipa
+cd ..
+
+# SideStore
+mv ./tmp/Payload/SideStore.app ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework
+./dylibify ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore.dylib
+rm ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
+mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore.dylib ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
+ldid -S"" ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
+cp ./.github/sidelc/LCAppInfo.plist ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/
+
+# SideStore 访客进程里 NSBundle.mainBundle 会被换成 SideStoreApp.framework，
+# 而这个 framework 本身没有 .lproj，所以所有本地化查询都会回落到英文原文。
+# 同样按语言把主 bundle 的表搬过来。
+SIDESTORE_FW=./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework
+copy_lproj "$SIDESTORE_FW"
+
+# copy intents
+cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Intents.intentdefinition ./Payload/LiveContainer.app/
+cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/ViewApp.intentdefinition ./Payload/LiveContainer.app/
+cp -r ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Metadata.appintents ./Payload/LiveContainer.app/Metadata.appintents
+sed -i '' 's/9SideStore20RefreshAllAppsIntentV/16SideStoreSupport20RefreshAllAppsIntentV/g' ./Payload/LiveContainer.app/Metadata.appintents/extract.actionsdata
+sed -i '' 's/9SideStore26RefreshAllAppsWidgetIntentV/16SideStoreSupport26RefreshAllAppsWidgetIntentV/g' ./Payload/LiveContainer.app/Metadata.appintents/extract.actionsdata
+
+# AltWidgetExtension
+mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/PlugIns/AltWidgetExtension.appex ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.kdt.livecontainer.LiveWidget"  ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/Info.plist
+/usr/libexec/PlistBuddy -c "Set :CFBundleExecutable LiveWidgetExtension"  ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/Info.plist
+mv ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/AltWidgetExtension ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension
+
+# Sign
+rm -r .zsign_cache
+find payloadlc/Payload -type d -name "_CodeSignature" -exec rm -r {} +
+
+ldid -S.github/sidelc/LiveWidgetExtension_adhoc.xml ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension
+
+# package
+zip -r "$scheme+SideStore.ipa" "Payload" -x "._*" -x ".DS_Store" -x "__MACOSX"

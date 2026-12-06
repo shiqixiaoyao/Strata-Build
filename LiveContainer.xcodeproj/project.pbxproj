@@ -7,6 +7,30 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1708BEEF0000000000000001 /* LCFloatingMenu.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000002 /* LCFloatingMenu.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000101 /* LCOrbitAutomaticPiP.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000102 /* LCOrbitAutomaticPiP.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000201 /* LCOrbitCore.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000202 /* LCOrbitCore.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000301 /* LCOrbitEventBus.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000302 /* LCOrbitEventBus.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000401 /* LCOrbitGitHub.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000402 /* LCOrbitGitHub.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000501 /* LCOrbitGuestService.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000502 /* LCOrbitGuestService.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000601 /* LCOrbitHost.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000602 /* LCOrbitHost.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000701 /* LCOrbitHostSettings.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000702 /* LCOrbitHostSettings.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000801 /* LCOrbitLog.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000802 /* LCOrbitLog.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000901 /* LCOrbitLogViewer.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000902 /* LCOrbitLogViewer.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000A01 /* LCOrbitMultitask.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000A02 /* LCOrbitMultitask.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000B01 /* LCOrbitMultitaskUI.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000B02 /* LCOrbitMultitaskUI.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000C01 /* LCOrbitOverlayManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000C02 /* LCOrbitOverlayManager.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000D01 /* LCOrbitPluginUpdater.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000D02 /* LCOrbitPluginUpdater.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000E01 /* LCOrbitSharedTweaksViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000E02 /* LCOrbitSharedTweaksViewController.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000000F01 /* LCOrbitStorage.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000000F02 /* LCOrbitStorage.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000001001 /* LCOrbitTweakAudit.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000001002 /* LCOrbitTweakAudit.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000001101 /* LCOrbitTweakCenter.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000001102 /* LCOrbitTweakCenter.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000001201 /* LCOrbitTweakCenterViews.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000001202 /* LCOrbitTweakCenterViews.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000001301 /* LCOrbitTweakSync.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000001302 /* LCOrbitTweakSync.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		1708BEEF0000000000001401 /* LCOrbitUpdateRelease.m in Sources */ = {isa = PBXBuildFile; fileRef = 1708BEEF0000000000001402 /* LCOrbitUpdateRelease.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		A22000000000000000000001 /* StrataGuestControls.m in Sources */ = {isa = PBXBuildFile; fileRef = A22000000000000000000002 /* StrataGuestControls.m */; };
+		A23000000000000000000001 /* StrataGuestTextTranslation.m in Sources */ = {isa = PBXBuildFile; fileRef = A23000000000000000000002 /* StrataGuestTextTranslation.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		A20000000000000000000001 /* StrataProcessMemory.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* StrataProcessMemory.m */; };
 		173545AF2E2C7913001B3B4C /* SideStoreSupport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 173545A82E2C7913001B3B4C /* SideStoreSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		17413FBC2D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 17413FB52D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		174140902D9C0E8200F3F928 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 1741403A2D9C0D0000F3F928 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -14,10 +38,10 @@
 		174140BA2D9C0F9100F3F928 /* TestJITLess.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 174140AD2D9C0F4100F3F928 /* TestJITLess.dylib */; };
 		174140D62D9C176F00F3F928 /* libarchive.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 174140D52D9C176700F3F928 /* libarchive.tbd */; };
 		17442EF63024306800E3F88A /* LiveContainerShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1292BD62DCA3B660065E12D /* LiveContainerShared.framework */; };
+		17554B732DA16988004C6D90 /* OpenSSL.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 17554B712DA16988004C6D90 /* OpenSSL.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		17554B742DA169AA004C6D90 /* OpenSSL.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 17554B712DA16988004C6D90 /* OpenSSL.xcframework */; };
 		17CAE6262F230548008B1977 /* LiveContainerShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1292BD62DCA3B660065E12D /* LiveContainerShared.framework */; };
 		17CAED2C2F234814008B1977 /* LaunchAppExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 17CAE6172F230449008B1977 /* LaunchAppExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		17E1BB9530B0950900FF1617 /* OpenSSL.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 17E1BB9430B0950900FF1617 /* OpenSSL.xcframework */; };
-		17E1BB9630B0953A00FF1617 /* OpenSSL.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 17E1BB9430B0950900FF1617 /* OpenSSL.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		17E23DE92F443A9300C55733 /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 17E23DDF2F443A9300C55733 /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		17E23DF02F443A9300C55733 /* LiveContainerShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1292BD62DCA3B660065E12D /* LiveContainerShared.framework */; };
 		E11884B92EF7A164009C6FA6 /* dyld_bypass_validation.h in Headers */ = {isa = PBXBuildFile; fileRef = E11884B82EF7A15F009C6FA6 /* dyld_bypass_validation.h */; };
@@ -32,11 +56,11 @@
 		E1292C132DCA46070065E12D /* main.c in Sources */ = {isa = PBXBuildFile; fileRef = E1292C032DCA3C160065E12D /* main.c */; };
 		E16D95742E1CD2980068EB63 /* LCMachOUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = E16D94DE2E1CC8200068EB63 /* LCMachOUtils.m */; };
 		E16D95752E1CD2B90068EB63 /* LiveContainerShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1292BD62DCA3B660065E12D /* LiveContainerShared.framework */; };
-		E15C6F2F30440EAD00FEC6BD /* StikJITHeadless.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = E15C6F2830440EAD00FEC6BD /* StikJITHeadless.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		E1946AD83041BFF8005CBEDD /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1946AD63041BFDD005CBEDD /* IOKit.framework */; };
-		E1F04CE730527A2200EABBF1 /* StikJIT.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = E1F04CE630527A2200EABBF1 /* StikJIT.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		E1F04CE830527A2200EABBF1 /* StikJIT.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1F04CE630527A2200EABBF1 /* StikJIT.xcframework */; };
-		E1F04CE930527A2200EABBF1 /* StikPairFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1F04CEA30527A2200EABBF1 /* StikPairFFI.xcframework */; };
+		A15000000000000000000010 /* StosSign_API in Frameworks */ = {isa = PBXBuildFile; productRef = A15000000000000000000020 /* StosSign_API */; };
+		A15000000000000000000011 /* StosSign_Auth in Frameworks */ = {isa = PBXBuildFile; productRef = A15000000000000000000021 /* StosSign_Auth */; };
+		A15000000000000000000012 /* StosSign_Anisette in Frameworks */ = {isa = PBXBuildFile; productRef = A15000000000000000000022 /* StosSign_Anisette */; };
+		A15000000000000000000013 /* StosSign_Common in Frameworks */ = {isa = PBXBuildFile; productRef = A15000000000000000000023 /* StosSign_Common */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -103,13 +127,6 @@
 			remoteGlobalIDString = E1292BD52DCA3B660065E12D;
 			remoteInfo = LiveContainerShared;
 		};
-		E15C6F2C30440EAD00FEC6BD /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 17DCE9952C7067EC00731D42 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = E15C6F2730440EAD00FEC6BD;
-			remoteInfo = StikJITHeadless;
-		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -119,10 +136,10 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				17E1BB9630B0953A00FF1617 /* OpenSSL.xcframework in Embed Frameworks */,
 				174140902D9C0E8200F3F928 /* TweakLoader.dylib in Embed Frameworks */,
 				173545AF2E2C7913001B3B4C /* SideStoreSupport.framework in Embed Frameworks */,
 				174140BA2D9C0F9100F3F928 /* TestJITLess.dylib in Embed Frameworks */,
+				17554B732DA16988004C6D90 /* OpenSSL.xcframework in Embed Frameworks */,
 				E1292BEC2DCA3B670065E12D /* LiveContainerShared.framework in Embed Frameworks */,
 				17413FBC2D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework in Embed Frameworks */,
 				174140942D9C0E8200F3F928 /* ZSign.dylib in Embed Frameworks */,
@@ -166,6 +183,31 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		1708BEEF0000000000000002 /* LCFloatingMenu.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCFloatingMenu.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000102 /* LCOrbitAutomaticPiP.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitAutomaticPiP.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000202 /* LCOrbitCore.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitCore.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000302 /* LCOrbitEventBus.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitEventBus.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000402 /* LCOrbitGitHub.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitGitHub.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000502 /* LCOrbitGuestService.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitGuestService.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000602 /* LCOrbitHost.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitHost.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000702 /* LCOrbitHostSettings.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitHostSettings.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000802 /* LCOrbitLog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitLog.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000902 /* LCOrbitLogViewer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitLogViewer.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000A02 /* LCOrbitMultitask.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitMultitask.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000B02 /* LCOrbitMultitaskUI.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitMultitaskUI.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000C02 /* LCOrbitOverlayManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitOverlayManager.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000D02 /* LCOrbitPluginUpdater.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitPluginUpdater.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000E02 /* LCOrbitSharedTweaksViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitSharedTweaksViewController.m; sourceTree = "<group>"; };
+		1708BEEF0000000000000F02 /* LCOrbitStorage.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitStorage.m; sourceTree = "<group>"; };
+		1708BEEF0000000000001002 /* LCOrbitTweakAudit.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitTweakAudit.m; sourceTree = "<group>"; };
+		1708BEEF0000000000001102 /* LCOrbitTweakCenter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitTweakCenter.m; sourceTree = "<group>"; };
+		1708BEEF0000000000001202 /* LCOrbitTweakCenterViews.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitTweakCenterViews.m; sourceTree = "<group>"; };
+		1708BEEF0000000000001302 /* LCOrbitTweakSync.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitTweakSync.m; sourceTree = "<group>"; };
+		1708BEEF0000000000001402 /* LCOrbitUpdateRelease.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCOrbitUpdateRelease.m; sourceTree = "<group>"; };
+		A22000000000000000000002 /* StrataGuestControls.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = StrataGuestControls.m; sourceTree = "<group>"; };
+		A23000000000000000000002 /* StrataGuestTextTranslation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = StrataGuestTextTranslation.m; sourceTree = "<group>"; };
+		A20000000000000000000002 /* StrataProcessMemory.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = StrataProcessMemory.m; sourceTree = "<group>"; };
+		A20000000000000000000003 /* StrataProcessMemory.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StrataProcessMemory.h; sourceTree = "<group>"; };
 		172978E8302EAF07004A3E78 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		172CA8542D9D721700CF6989 /* dyld_bypass_validation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = dyld_bypass_validation.m; sourceTree = "<group>"; };
 		172CA8552D9D721700CF6989 /* FoundationPrivate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FoundationPrivate.h; sourceTree = "<group>"; };
@@ -187,7 +229,6 @@
 		17554B712DA16988004C6D90 /* OpenSSL.xcframework */ = {isa = PBXFileReference; expectedSignature = "AppleDeveloperProgram:67RAULRX93:Marcin Krzyzanowski"; lastKnownFileType = wrapper.xcframework; name = OpenSSL.xcframework; path = OpenSSL/Frameworks/OpenSSL.xcframework; sourceTree = "<group>"; };
 		17CAE6172F230449008B1977 /* LaunchAppExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = LaunchAppExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		17DCE99D2C7067EC00731D42 /* LiveContainer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LiveContainer.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		17E1BB9430B0950900FF1617 /* OpenSSL.xcframework */ = {isa = PBXFileReference; expectedSignature = "AppleDeveloperProgram:C88F57F4TJ:Goodnotes Limited"; lastKnownFileType = wrapper.xcframework; name = OpenSSL.xcframework; path = Dependencies/OpenSSL.xcframework; sourceTree = "<group>"; };
 		17E23DDF2F443A9300C55733 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E11884B82EF7A15F009C6FA6 /* dyld_bypass_validation.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = dyld_bypass_validation.h; sourceTree = "<group>"; };
 		E12928C92DCA38380065E12D /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
@@ -198,9 +239,6 @@
 		E16D95762E1CD49E0068EB63 /* LCMachOUtils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LCMachOUtils.h; sourceTree = "<group>"; };
 		E16D9BA02E1D48DE0068EB63 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		E1946AD63041BFDD005CBEDD /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk/System/Library/Frameworks/IOKit.framework; sourceTree = DEVELOPER_DIR; };
-		E15C6F2830440EAD00FEC6BD /* StikJITHeadless.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = StikJITHeadless.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		E1F04CE630527A2200EABBF1 /* StikJIT.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = StikJIT.xcframework; path = Dependencies/StikJIT.xcframework; sourceTree = "<group>"; };
-		E1F04CEA30527A2200EABBF1 /* StikPairFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = StikPairFFI.xcframework; path = Dependencies/StikPairFFI.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -214,8 +252,6 @@
 				Localizable.xcstrings,
 				Settings.bundle,
 				universal.js,
-				Geode.js,
-				maciOS.js,
 			);
 			target = 17DCE99C2C7067EC00731D42 /* LiveContainer */;
 		};
@@ -273,19 +309,28 @@
 			);
 			target = E1292BD52DCA3B660065E12D /* LiveContainerShared */;
 		};
-		E174D4323071140600C095FF /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		E1292C2D2DCA4E800065E12D /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				StikJITHeadlessSpawner.m,
+				AppSceneViewController.h,
+				AppSceneViewController.m,
+				DecoratedAppSceneViewController.h,
+				DecoratedAppSceneViewController.m,
+				LCStatusBarManager.h,
+				LCStatusBarManager.m,
+				MultitaskAppWindow.swift,
+				MultitaskDockView.swift,
+				MultitaskManager.swift,
+				PiPManager.h,
+				PiPManager.m,
+				ResizeHandleView.h,
+				ResizeHandleView.m,
+				UIKitHooks.m,
+				"UIKitPrivate+MultitaskSupport.h",
+				VirtualWindowsHostView.h,
+				VirtualWindowsHostView.m,
 			);
-			target = E15C6F2730440EAD00FEC6BD /* StikJITHeadless */;
-		};
-		E174D4343071141000C095FF /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				StikJITHeadlessSpawner.m,
-			);
-			target = E1292BD52DCA3B660065E12D /* LiveContainerShared */;
+			target = 17413FB42D9C0BAE00F3F928 /* LiveContainerSwiftUI */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -310,12 +355,12 @@
 				XPCServer.h,
 			);
 		};
-		17E1B6FB30B08AA800FF1617 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */ = {
+		E1D5EDC02F48AA25004AF1E9 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
 			buildPhase = 17413FB02D9C0BAE00F3F928 /* Headers */;
 			membershipExceptions = (
-				MultitaskSupport/LCStatusBarManager.m,
-				MultitaskSupport/VirtualWindowsHostView.m,
+				LCStatusBarManager.m,
+				VirtualWindowsHostView.m,
 			);
 		};
 /* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
@@ -323,18 +368,17 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		172CA8992D9D72C300CF6989 /* Resources */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (172CA8BD2D9D74B700CF6989 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 172CA8C32D9D76AD00CF6989 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = Resources; sourceTree = "<group>"; };
 		173545A92E2C7913001B3B4C /* SideStoreSupport */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (173546D32E2C82AE001B3B4C /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 176614FC2E2C851800B1F478 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = SideStoreSupport; sourceTree = "<group>"; };
-		17413FB62D9C0BAE00F3F928 /* LiveContainerSwiftUI */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17E1B6FB30B08AA800FF1617 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = LiveContainerSwiftUI; sourceTree = "<group>"; };
+		17413FB62D9C0BAE00F3F928 /* LiveContainerSwiftUI */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = LiveContainerSwiftUI; sourceTree = "<group>"; };
 		174140162D9C0C1B00F3F928 /* TweakLoader */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (174140F52D9C1C9B00F3F928 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = TweakLoader; sourceTree = "<group>"; };
 		174140552D9C0D6D00F3F928 /* ZSign */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = ZSign; sourceTree = "<group>"; };
 		174140AE2D9C0F4100F3F928 /* TestJITLess */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = TestJITLess; sourceTree = "<group>"; };
-		1768BBF030A9B61D0037D5C8 /* LivePlugInSupport */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = LivePlugInSupport; sourceTree = "<group>"; };
 		17780D3B2E1C02420077E636 /* litehook */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17780E512E1C039D0077E636 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = litehook; sourceTree = "<group>"; };
 		17B0F8452DE16FE4008110EA /* xcconfigs */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = xcconfigs; sourceTree = "<group>"; };
 		17CAE6182F230449008B1977 /* LaunchAppExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17CAE6252F230449008B1977 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = LaunchAppExtension; sourceTree = "<group>"; };
 		17E23DE02F443A9300C55733 /* ShareExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17E23DED2F443A9300C55733 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = ShareExtension; sourceTree = "<group>"; };
 		E1292AE72DCA3A660065E12D /* LiveProcess */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E1292AF72DCA3A660065E12D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = LiveProcess; sourceTree = "<group>"; };
 		E1292C1A2DCA48F00065E12D /* Tweaks */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E1292C202DCA48F00065E12D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = Tweaks; sourceTree = "<group>"; };
-		E15C6F2930440EAD00FEC6BD /* StikJITHeadless */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E174D4343071141000C095FF /* PBXFileSystemSynchronizedBuildFileExceptionSet */, E174D4323071140600C095FF /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = StikJITHeadless; sourceTree = "<group>"; };
+		E1292C242DCA4E6F0065E12D /* MultitaskSupport */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E1292C2D2DCA4E800065E12D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, E1D5EDC02F48AA25004AF1E9 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = MultitaskSupport; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -350,10 +394,13 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A15000000000000000000013 /* StosSign_Common in Frameworks */,
+				A15000000000000000000012 /* StosSign_Anisette in Frameworks */,
+				A15000000000000000000011 /* StosSign_Auth in Frameworks */,
+				A15000000000000000000010 /* StosSign_API in Frameworks */,
 				E1946AD83041BFF8005CBEDD /* IOKit.framework in Frameworks */,
 				E16D95752E1CD2B90068EB63 /* LiveContainerShared.framework in Frameworks */,
 				174140D62D9C176F00F3F928 /* libarchive.tbd in Frameworks */,
-				E1F04CE930527A2200EABBF1 /* StikPairFFI.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -368,7 +415,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				17E1BB9530B0950900FF1617 /* OpenSSL.xcframework in Frameworks */,
+				17554B742DA169AA004C6D90 /* OpenSSL.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -417,21 +464,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		E15C6F2530440EAD00FEC6BD /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				E1F04CE830527A2200EABBF1 /* StikJIT.xcframework in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		172CA85F2D9D721700CF6989 /* LiveContainer */ = {
 			isa = PBXGroup;
 			children = (
-				1768BBF030A9B61D0037D5C8 /* LivePlugInSupport */,
 				E16D95762E1CD49E0068EB63 /* LCMachOUtils.h */,
 				E1292C032DCA3C160065E12D /* main.c */,
 				E1292C1A2DCA48F00065E12D /* Tweaks */,
@@ -444,6 +482,10 @@
 				172CA8582D9D721700CF6989 /* Localization.h */,
 				172CA8592D9D721700CF6989 /* Localization.m */,
 				172CA85A2D9D721700CF6989 /* LCBootstrap.m */,
+				A20000000000000000000002 /* StrataProcessMemory.m */,
+				A22000000000000000000002 /* StrataGuestControls.m */,
+				A23000000000000000000002 /* StrataGuestTextTranslation.m */,
+				A20000000000000000000003 /* StrataProcessMemory.h */,
 				172CA85C2D9D721700CF6989 /* UIKitPrivate.h */,
 				172CA85D2D9D721700CF6989 /* utils.h */,
 				172CA85E2D9D721700CF6989 /* utils.m */,
@@ -455,9 +497,6 @@
 		174140B82D9C0F9100F3F928 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				17E1BB9430B0950900FF1617 /* OpenSSL.xcframework */,
-				E1F04CE630527A2200EABBF1 /* StikJIT.xcframework */,
-				E1F04CEA30527A2200EABBF1 /* StikPairFFI.xcframework */,
 				E1946AD63041BFDD005CBEDD /* IOKit.framework */,
 				17554B712DA16988004C6D90 /* OpenSSL.xcframework */,
 				174140D52D9C176700F3F928 /* libarchive.tbd */,
@@ -471,18 +510,19 @@
 			children = (
 				E16D9BA02E1D48DE0068EB63 /* README.md */,
 				17B0F8452DE16FE4008110EA /* xcconfigs */,
+				E1292C242DCA4E6F0065E12D /* MultitaskSupport */,
 				172CA8992D9D72C300CF6989 /* Resources */,
 				172CA8652D9D723200CF6989 /* entitlements.xml */,
 				172CA85F2D9D721700CF6989 /* LiveContainer */,
 				17413FB62D9C0BAE00F3F928 /* LiveContainerSwiftUI */,
 				174140162D9C0C1B00F3F928 /* TweakLoader */,
+				1708BEEF000000000000000003 /* Orbit */,
 				174140552D9C0D6D00F3F928 /* ZSign */,
 				174140AE2D9C0F4100F3F928 /* TestJITLess */,
 				E1292AE72DCA3A660065E12D /* LiveProcess */,
 				173545A92E2C7913001B3B4C /* SideStoreSupport */,
 				17CAE6182F230449008B1977 /* LaunchAppExtension */,
 				17E23DE02F443A9300C55733 /* ShareExtension */,
-				E15C6F2930440EAD00FEC6BD /* StikJITHeadless */,
 				174140B82D9C0F9100F3F928 /* Frameworks */,
 				17DCE99E2C7067EC00731D42 /* Products */,
 				17780D3B2E1C02420077E636 /* litehook */,
@@ -502,9 +542,36 @@
 				173545A82E2C7913001B3B4C /* SideStoreSupport.framework */,
 				17CAE6172F230449008B1977 /* LaunchAppExtension.appex */,
 				17E23DDF2F443A9300C55733 /* ShareExtension.appex */,
-				E15C6F2830440EAD00FEC6BD /* StikJITHeadless.framework */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		1708BEEF000000000000000003 /* Orbit */ = {
+			isa = PBXGroup;
+			children = (
+		1708BEEF0000000000000002 /* LCFloatingMenu.m */,
+		1708BEEF0000000000000102 /* LCOrbitAutomaticPiP.m */,
+		1708BEEF0000000000000202 /* LCOrbitCore.m */,
+		1708BEEF0000000000000302 /* LCOrbitEventBus.m */,
+		1708BEEF0000000000000402 /* LCOrbitGitHub.m */,
+		1708BEEF0000000000000502 /* LCOrbitGuestService.m */,
+		1708BEEF0000000000000602 /* LCOrbitHost.m */,
+		1708BEEF0000000000000702 /* LCOrbitHostSettings.m */,
+		1708BEEF0000000000000802 /* LCOrbitLog.m */,
+		1708BEEF0000000000000902 /* LCOrbitLogViewer.m */,
+		1708BEEF0000000000000A02 /* LCOrbitMultitask.m */,
+		1708BEEF0000000000000B02 /* LCOrbitMultitaskUI.m */,
+		1708BEEF0000000000000C02 /* LCOrbitOverlayManager.m */,
+		1708BEEF0000000000000D02 /* LCOrbitPluginUpdater.m */,
+		1708BEEF0000000000000E02 /* LCOrbitSharedTweaksViewController.m */,
+		1708BEEF0000000000000F02 /* LCOrbitStorage.m */,
+		1708BEEF0000000000001002 /* LCOrbitTweakAudit.m */,
+		1708BEEF0000000000001102 /* LCOrbitTweakCenter.m */,
+		1708BEEF0000000000001202 /* LCOrbitTweakCenterViews.m */,
+		1708BEEF0000000000001302 /* LCOrbitTweakSync.m */,
+		1708BEEF0000000000001402 /* LCOrbitUpdateRelease.m */,
+			);
+			path = Orbit;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -553,13 +620,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		E15C6F2330440EAD00FEC6BD /* Headers */ = {
-			isa = PBXHeadersBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXHeadersBuildPhase section */
 
 /* Begin PBXNativeTarget section */
@@ -604,6 +664,10 @@
 			);
 			name = LiveContainerSwiftUI;
 			packageProductDependencies = (
+				A15000000000000000000023 /* StosSign_Common */,
+				A15000000000000000000022 /* StosSign_Anisette */,
+				A15000000000000000000021 /* StosSign_Auth */,
+				A15000000000000000000020 /* StosSign_API */,
 			);
 			productName = LiveContainerSwiftUI;
 			productReference = 17413FB52D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework */;
@@ -718,7 +782,6 @@
 				173545AD2E2C7913001B3B4C /* PBXTargetDependency */,
 				17CAE61F2F230449008B1977 /* PBXTargetDependency */,
 				17E23DE82F443A9300C55733 /* PBXTargetDependency */,
-				E15C6F2D30440EAD00FEC6BD /* PBXTargetDependency */,
 			);
 			name = LiveContainer;
 			productName = jump;
@@ -784,7 +847,6 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				1768BBF030A9B61D0037D5C8 /* LivePlugInSupport */,
 				E1292C1A2DCA48F00065E12D /* Tweaks */,
 			);
 			name = LiveContainerShared;
@@ -792,29 +854,6 @@
 			);
 			productName = LiveContainerShared;
 			productReference = E1292BD62DCA3B660065E12D /* LiveContainerShared.framework */;
-			productType = "com.apple.product-type.framework";
-		};
-		E15C6F2730440EAD00FEC6BD /* StikJITHeadless */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = E15C6F3030440EAD00FEC6BD /* Build configuration list for PBXNativeTarget "StikJITHeadless" */;
-			buildPhases = (
-				E15C6F2330440EAD00FEC6BD /* Headers */,
-				E15C6F2430440EAD00FEC6BD /* Sources */,
-				E15C6F2530440EAD00FEC6BD /* Frameworks */,
-				E15C6F2630440EAD00FEC6BD /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				E15C6F2930440EAD00FEC6BD /* StikJITHeadless */,
-			);
-			name = StikJITHeadless;
-			packageProductDependencies = (
-			);
-			productName = StikJITHeadless;
-			productReference = E15C6F2830440EAD00FEC6BD /* StikJITHeadless.framework */;
 			productType = "com.apple.product-type.framework";
 		};
 /* End PBXNativeTarget section */
@@ -858,10 +897,6 @@
 					E1292BD52DCA3B660065E12D = {
 						CreatedOnToolsVersion = 16.3;
 						LastSwiftMigration = 1630;
-					};
-					E15C6F2730440EAD00FEC6BD = {
-						CreatedOnToolsVersion = 27.0;
-						LastSwiftMigration = 2700;
 					};
 				};
 			};
@@ -912,6 +947,7 @@
 			);
 			mainGroup = 17DCE9942C7067EC00731D42;
 			packageReferences = (
+				A15000000000000000000000 /* StosSign */,
 			);
 			preferredProjectObjectVersion = 56;
 			productRefGroup = 17DCE99E2C7067EC00731D42 /* Products */;
@@ -928,7 +964,6 @@
 				173545A72E2C7913001B3B4C /* SideStoreSupport */,
 				17CAE6162F230449008B1977 /* LaunchAppExtension */,
 				17E23DDE2F443A9300C55733 /* ShareExtension */,
-				E15C6F2730440EAD00FEC6BD /* StikJITHeadless */,
 			);
 		};
 /* End PBXProject section */
@@ -983,13 +1018,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		E15C6F2630440EAD00FEC6BD /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -1032,6 +1060,27 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1708BEEF0000000000000001 /* LCFloatingMenu.m in Sources */,
+				1708BEEF0000000000000101 /* LCOrbitAutomaticPiP.m in Sources */,
+				1708BEEF0000000000000201 /* LCOrbitCore.m in Sources */,
+				1708BEEF0000000000000301 /* LCOrbitEventBus.m in Sources */,
+				1708BEEF0000000000000401 /* LCOrbitGitHub.m in Sources */,
+				1708BEEF0000000000000501 /* LCOrbitGuestService.m in Sources */,
+				1708BEEF0000000000000601 /* LCOrbitHost.m in Sources */,
+				1708BEEF0000000000000701 /* LCOrbitHostSettings.m in Sources */,
+				1708BEEF0000000000000801 /* LCOrbitLog.m in Sources */,
+				1708BEEF0000000000000901 /* LCOrbitLogViewer.m in Sources */,
+				1708BEEF0000000000000A01 /* LCOrbitMultitask.m in Sources */,
+				1708BEEF0000000000000B01 /* LCOrbitMultitaskUI.m in Sources */,
+				1708BEEF0000000000000C01 /* LCOrbitOverlayManager.m in Sources */,
+				1708BEEF0000000000000D01 /* LCOrbitPluginUpdater.m in Sources */,
+				1708BEEF0000000000000E01 /* LCOrbitSharedTweaksViewController.m in Sources */,
+				1708BEEF0000000000000F01 /* LCOrbitStorage.m in Sources */,
+				1708BEEF0000000000001001 /* LCOrbitTweakAudit.m in Sources */,
+				1708BEEF0000000000001101 /* LCOrbitTweakCenter.m in Sources */,
+				1708BEEF0000000000001201 /* LCOrbitTweakCenterViews.m in Sources */,
+				1708BEEF0000000000001301 /* LCOrbitTweakSync.m in Sources */,
+				1708BEEF0000000000001401 /* LCOrbitUpdateRelease.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1087,14 +1136,10 @@
 				E16D95742E1CD2980068EB63 /* LCMachOUtils.m in Sources */,
 				E1292C082DCA434F0065E12D /* LCSharedUtils.m in Sources */,
 				E1292C0B2DCA43560065E12D /* LCBootstrap.m in Sources */,
+				A20000000000000000000001 /* StrataProcessMemory.m in Sources */,
+				A22000000000000000000001 /* StrataGuestControls.m in Sources */,
+				A23000000000000000000001 /* StrataGuestTextTranslation.m in Sources */,
 				E1292C0A2DCA43540065E12D /* utils.m in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		E15C6F2430440EAD00FEC6BD /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1146,12 +1191,17 @@
 			target = E1292BD52DCA3B660065E12D /* LiveContainerShared */;
 			targetProxy = E1292BE92DCA3B670065E12D /* PBXContainerItemProxy */;
 		};
-		E15C6F2D30440EAD00FEC6BD /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = E15C6F2730440EAD00FEC6BD /* StikJITHeadless */;
-			targetProxy = E15C6F2C30440EAD00FEC6BD /* PBXContainerItemProxy */;
-		};
 /* End PBXTargetDependency section */
+
+/* Begin XCLocalSwiftPackageReference section */
+        A15000000000000000000000 /* StosSign */ = {isa = XCLocalSwiftPackageReference; relativePath = Vendor/StosSign; };
+/* End XCLocalSwiftPackageReference section */
+/* Begin XCSwiftPackageProductDependency section */
+		A15000000000000000000020 /* StosSign_API */ = {isa = XCSwiftPackageProductDependency; package = A15000000000000000000000; productName = StosSign_API; };
+		A15000000000000000000021 /* StosSign_Auth */ = {isa = XCSwiftPackageProductDependency; package = A15000000000000000000000; productName = StosSign_Auth; };
+		A15000000000000000000022 /* StosSign_Anisette */ = {isa = XCSwiftPackageProductDependency; package = A15000000000000000000000; productName = StosSign_Anisette; };
+		A15000000000000000000023 /* StosSign_Common */ = {isa = XCSwiftPackageProductDependency; package = A15000000000000000000000; productName = StosSign_Common; };
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		173545B12E2C7913001B3B4C /* Debug */ = {
@@ -1267,10 +1317,7 @@
 					"-DCONFIG_BRANCH=\\\"$(CONFIG_BRANCH)\\\"",
 					"-DCONFIG_COMMIT=\\\"$(CONFIG_COMMIT)\\\"",
 				);
-				OTHER_LDFLAGS = (
-					"-Wl,-U,_OBJC_CLASS_$_RBSTarget",
-					"-lc++",
-				);
+				OTHER_LDFLAGS = "-Wl,-U,_OBJC_CLASS_$_RBSTarget";
 				PRODUCT_BUNDLE_IDENTIFIER = com.kdtLiveContainerSwiftUI;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SKIP_INSTALL = YES;
@@ -1313,10 +1360,7 @@
 					"-DCONFIG_BRANCH=\\\"$(CONFIG_BRANCH)\\\"",
 					"-DCONFIG_COMMIT=\\\"$(CONFIG_COMMIT)\\\"",
 				);
-				OTHER_LDFLAGS = (
-					"-Wl,-U,_OBJC_CLASS_$_RBSTarget",
-					"-lc++",
-				);
+				OTHER_LDFLAGS = "-Wl,-U,_OBJC_CLASS_$_RBSTarget";
 				PRODUCT_BUNDLE_IDENTIFIER = com.kdtLiveContainerSwiftUI;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SKIP_INSTALL = YES;
@@ -1382,7 +1426,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_ASSET_PATHS = OpenSSL/Frameworks/iphoneos/OpenSSL.framework;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
@@ -1407,7 +1451,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_ASSET_PATHS = OpenSSL/Frameworks/iphoneos/OpenSSL.framework;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
@@ -1680,7 +1724,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
-				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_DEBUG_DYLIB = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/Resources/Frameworks",
@@ -1701,10 +1745,7 @@
 				);
 				MARKETING_VERSION = 3.3.55;
 				NEW_SETTING = "";
-				OTHER_LDFLAGS = (
-					"-e",
-					_LiveContainerMainC,
-				);
+				OTHER_LDFLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = LiveContainer;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1728,7 +1769,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
-				ENABLE_DEBUG_DYLIB = NO;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/Resources/Frameworks",
@@ -1848,7 +1888,6 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = NO;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
-				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				EXECUTABLE_EXTENSION = "";
 				EXECUTABLE_NAME = LiveProcess;
@@ -1916,7 +1955,6 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = NO;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
-				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				EXECUTABLE_EXTENSION = "";
 				EXECUTABLE_NAME = LiveProcess;
@@ -2028,10 +2066,7 @@
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
 				ENABLE_MODULE_VERIFIER = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GCC_PREPROCESSOR_DEFINITIONS = (
-					"FISHHOOK_EXPORT=1",
-					"$(inherited)",
-				);
+				GCC_PREPROCESSOR_DEFINITIONS = "FISHHOOK_EXPORT=1";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
@@ -2052,99 +2087,6 @@
 				STRIP_STYLE = debugging;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				VERSIONING_SYSTEM = "apple-generic";
-				VERSION_INFO_PREFIX = "";
-			};
-			name = Release;
-		};
-		E15C6F3130440EAD00FEC6BD /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUILD_LIBRARY_FOR_DISTRIBUTION = YES;
-				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_IDENTITY = "$(inherited)";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEFINES_MODULE = YES;
-				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
-				DYLIB_COMPATIBILITY_VERSION = 1;
-				DYLIB_CURRENT_VERSION = 1;
-				DYLIB_INSTALL_NAME_BASE = "@rpath";
-				ENABLE_MODULE_VERIFIER = NO;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(PROJECT_DIR)/Dependencies/StikJIT.xcframework/ios-arm64",
-				);
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-					"@loader_path/..",
-				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.kdt.StikJITHeadless;
-				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
-				SKIP_INSTALL = YES;
-				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = iphoneos;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_INSTALL_MODULE = YES;
-				SWIFT_INSTALL_OBJC_HEADER = NO;
-				SWIFT_OBJC_BRIDGING_HEADER = "";
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				VERSIONING_SYSTEM = "apple-generic";
-				VERSION_INFO_PREFIX = "";
-			};
-			name = Debug;
-		};
-		E15C6F3230440EAD00FEC6BD /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUILD_LIBRARY_FOR_DISTRIBUTION = YES;
-				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_IDENTITY = "$(inherited)";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEFINES_MODULE = YES;
-				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
-				DYLIB_COMPATIBILITY_VERSION = 1;
-				DYLIB_CURRENT_VERSION = 1;
-				DYLIB_INSTALL_NAME_BASE = "@rpath";
-				ENABLE_MODULE_VERIFIER = NO;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(PROJECT_DIR)/Dependencies/StikJIT.xcframework/ios-arm64",
-				);
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-					"@loader_path/..",
-				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.kdt.StikJITHeadless;
-				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
-				SKIP_INSTALL = YES;
-				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = iphoneos;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_INSTALL_MODULE = YES;
-				SWIFT_INSTALL_OBJC_HEADER = NO;
-				SWIFT_OBJC_BRIDGING_HEADER = "";
-				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
@@ -2249,15 +2191,6 @@
 			buildConfigurations = (
 				E1292BED2DCA3B670065E12D /* Debug */,
 				E1292BEE2DCA3B670065E12D /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		E15C6F3030440EAD00FEC6BD /* Build configuration list for PBXNativeTarget "StikJITHeadless" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				E15C6F3130440EAD00FEC6BD /* Debug */,
-				E15C6F3230440EAD00FEC6BD /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

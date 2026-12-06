@@ -28,7 +28,6 @@ if os.environ.get('CODE_SIGNING_ALLOWED') != 'NO':
     subprocess.run(['codesign', '--force', '--sign', identity or '-', '--preserve-metadata=entitlements', str(target)], check=True)
 runtime_source = Path(__file__).resolve().parents[1] / 'Resources/BundledRuntime'
 runtime_target = app / 'BundledRuntime'
-if runtime_source.is_dir():
-    if runtime_target.exists(): shutil.rmtree(runtime_target)
-    shutil.copytree(runtime_source, runtime_target)
-print('Assembled headless JIT helper (Strata/StikJIT engine).')
+if runtime_target.exists(): shutil.rmtree(runtime_target)
+shutil.copytree(runtime_source, runtime_target)
+print('Assembled headless Strata JIT helper and bundled LiveExec32 runtime.')

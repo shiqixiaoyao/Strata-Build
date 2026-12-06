@@ -13,6 +13,12 @@ static void (*orig__willPerformHostCallback)(id self, SEL _cmd, id callback);
 static void hook__willPerformHostCallback(NSExtensionContext* self, SEL _cmd, id callback) {
     NSExtensionItem *item = self.inputItems.firstObject;
     NSDictionary *launchOptions = item.userInfo;
+    if ([launchOptions[@"strataJIT"] boolValue]) {
+        Class worker = NSClassFromString(@"StrataJITRequestHandler");
+        if ([worker respondsToSelector:NSSelectorFromString(@"begin:")]) {
+            [worker performSelector:NSSelectorFromString(@"begin:") withObject:self];
+        }
+    }
     if ([launchOptions[@"url"] isKindOfClass:NSURL.class]) {
         // handle url in another thread so it returns faster so iOS will not show progress bar for the shortcut
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{

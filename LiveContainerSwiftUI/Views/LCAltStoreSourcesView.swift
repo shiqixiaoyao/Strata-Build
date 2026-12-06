@@ -155,11 +155,8 @@ final class AltStoreSourcesViewModel: ObservableObject {
     private let defaultsKey = "LCAltStoreSourceURLs"
 
     private let cacheDirectoryName = "AltStoreSourceCache"
-    private var hasLoadedSources = false
     
-    func loadSourcesIfNeeded() {
-        guard !hasLoadedSources else { return }
-        hasLoadedSources = true
+    init() {
         loadStoredSources()
         Task {
             await refreshAllSources()
@@ -613,20 +610,12 @@ struct LCSourcesView: View {
         .searchable(text: $searchContext.query, placement: .navigationBarDrawer(displayMode: .always))
 
         .onAppear {
-            if sharedModel.selectedTab == .sources {
-                viewModel.loadSourcesIfNeeded()
-            }
             expandedSources = []
             if !isViewAppeared {
                 guard sharedModel.selectedTab == .sources, let link = sharedModel.deepLink else { return }
                 sharedModel.deepLink = nil
                 handleURL(url: link)
                 isViewAppeared = true
-            }
-        }
-        .onChange(of: sharedModel.selectedTab) { tab in
-            if tab == .sources {
-                viewModel.loadSourcesIfNeeded()
             }
         }
         .onChange(of: viewModel.sources) { newSources in
@@ -902,7 +891,7 @@ private struct AltStoreSourceSectionView: View {
             }
             
             if let subtitle = item.source?.subtitle, !subtitle.isEmpty {
-                Text(subtitle)
+                Text(subtitle.loc)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else if item.source == nil, let host = item.url.host {
@@ -1021,7 +1010,7 @@ private struct LCSourceAppBanner: View {
                         .foregroundColor(textColor)
                         .lineLimit(1)
                     if !subtitleText.isEmpty {
-                        Text(subtitleText)
+                        Text(subtitleText.loc)
                             .font(.system(size: 11))
                             .foregroundColor(textColor)
                             .lineLimit(1)

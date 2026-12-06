@@ -2,11 +2,18 @@ import SwiftUI
 import UIKit
 
 final class ShareExtensionHandler: UIViewController {
+    private var jitStarted = false
+    private func handleJIT(_ context: NSExtensionContext) -> Bool {
+        if jitStarted { return true }
+        jitStarted = StrataJITWorker.handle(context)
+        return jitStarted
+    }
     private let viewModel = ShareExtensionViewModel()
     private var host: UIHostingController<ShareExtensionRootView>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if let context = extensionContext, handleJIT(context) { return }
         let root = ShareExtensionRootView(viewModel: viewModel, extensionContext: extensionContext)
         let host = UIHostingController(rootView: root)
         self.host = host
@@ -24,6 +31,7 @@ final class ShareExtensionHandler: UIViewController {
     }
 
     override func beginRequest(with context: NSExtensionContext) {
+        if handleJIT(context) { return }
         viewModel.loadPayload(from: context)
     }
 }

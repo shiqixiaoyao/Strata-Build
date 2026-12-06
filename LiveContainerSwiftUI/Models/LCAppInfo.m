@@ -286,6 +286,18 @@
     };
 }
 
+- (BOOL)gameModeSupportDeclared {
+    return [_infoPlist[@"LSSupportsGameMode"] boolValue] && [_infoPlist[@"GCSupportsGameMode"] boolValue];
+}
+- (BOOL)enableGameModeSupportWithError:(NSError **)error {
+    NSMutableDictionary *updated = _infoPlist.mutableCopy;
+    updated[@"LSSupportsGameMode"] = @YES;
+    updated[@"GCSupportsGameMode"] = @YES;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:updated format:NSPropertyListBinaryFormat_v1_0 options:0 error:error];
+    if (!data || ![data writeToFile:[_bundlePath stringByAppendingPathComponent:@"Info.plist"] options:NSDataWritingAtomic error:error]) return NO;
+    _infoPlist = updated;
+    return YES;
+}
 - (void)save {
     if(!_autoSaveDisabled) {
         [_info writeBinToFile:[NSString stringWithFormat:@"%@/LCAppInfo.plist", _bundlePath] atomically:YES];
@@ -331,7 +343,7 @@
                     info[@"LCTweakLoaderCantInject"] = @YES;
                     info[@"dontInjectTweakLoader"] = @YES;
                 }
-                if(patchResult & (PATCH_EXEC_RESULT_SEG_COUNT_MISMATCH | PATCH_EXEC_RESULT_MISALIGNED_LINKEDIT_STRING_POOL)) {
+                if(patchResult & PATCH_EXEC_RESULT_SEG_COUNT_MISMATCH) {
                     info[@"segCountMismatch"] = @YES;
                 }
             }
@@ -441,8 +453,7 @@
             hasARM64 = YES;
             encrypted |= LCIsMachOEncrypted(header);
             if (!encrypted) {
-                int patchResult = LCPatchExecSlice(path.fileSystemRepresentation, header, false);
-                mismatch |= (patchResult & (PATCH_EXEC_RESULT_SEG_COUNT_MISMATCH | PATCH_EXEC_RESULT_MISALIGNED_LINKEDIT_STRING_POOL)) != 0;
+                mismatch |= (LCPatchExecSlice(path.fileSystemRepresentation, header, false) & PATCH_EXEC_RESULT_SEG_COUNT_MISMATCH) != 0;
             }
         });
         if (!error && (!hasARM64 || encrypted)) {

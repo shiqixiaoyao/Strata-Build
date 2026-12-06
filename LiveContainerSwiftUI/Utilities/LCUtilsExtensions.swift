@@ -7,6 +7,23 @@
 
 import LocalAuthentication
 
+// MARK: - 固定 key 的本地化查表
+
+/// 用写死的 key 查 Localizable 表。
+///
+/// 带插值的字面量交给编译器抽取时，键名（%lld / %@ / %1$@ …）由它自己决定，跨 Xcode 版本还可能变化；
+/// 这里把 key 固定下来，中文译文由 `Resources/Strata2-zh-Hans.xcstrings-fragment.json` 在构建前合并进 catalog。
+/// `fallback` 是英文兜底文案，当 catalog 里没有该 key 时直接显示英文，避免把裸 key 暴露到界面上。
+func LCStr(_ key: String, _ fallback: String) -> String {
+    let value = key.loc
+    return value == key ? fallback : value
+}
+
+/// 带格式参数的版本，`key` 对应的译文需包含相同数量的格式符（如 `%lld`、`%@`、`%1$@`）。
+func LCStr(_ key: String, _ fallback: String, _ args: CVarArg...) -> String {
+    String(format: LCStr(key, fallback), arguments: args)
+}
+
 extension LCUtils {
     public static let appGroupUserDefault = UserDefaults.init(suiteName: LCSharedUtils.appGroupID()) ?? UserDefaults.standard
     
@@ -164,7 +181,7 @@ extension LCUtils {
         case .ADP:
             return "ADP"
         default:
-            return "Unknown Store"
+            return "Unknown Store".loc
         }
     }
     
@@ -215,85 +232,15 @@ extension LCUtils {
             return true
         }
         
-        guard let groupUserDefaults = UserDefaults(suiteName: LCSharedUtils.appGroupID()) else {
+        guard let groupUserDefaults = UserDefaults(suiteName: LCSharedUtils.appGroupID()),
+              let jitEnabler = JITEnablerType(rawValue: groupUserDefaults.integer(forKey: "LCJITEnablerType")) else {
             return false
-        }
-        let rawJITEnabler = groupUserDefaults.object(forKey: "LCJITEnablerType") != nil
-            ? groupUserDefaults.integer(forKey: "LCJITEnablerType")
-            : LCEditionInfo.defaultJITEnabler.rawValue
-        guard let jitEnabler = JITEnablerType(rawValue: rawJITEnabler) else {
-            return false
-        }
-
-        let externalScript = LCPerformanceOptimizer.externalJITScriptData(from: script)
-
-        if jitEnabler == .StikJITHeadless || jitEnabler == .StikDebugBuiltIn {
-            await MainActor.run {
-                LCLocalDevVPNCoordinator.shared.clearPendingLaunch()
-            }
-            guard LCEditionInfo.hasBuiltInStikJIT else {
-                onServerMessage?("This build does not ship the built-in JIT engine. Switch to an external enabler in Settings.")
-                return false
-            }
-            guard NSExtension.hasGetTaskAllowEntitlement() else {
-                onServerMessage?("The signature is missing the get-task-allow entitlement, so the built-in JIT cannot run. Re-sign through SideStore or a developer certificate.")
-                return false
-            }
-            let pairingStatus = LCPairingFileManager.inspectStatus()
-            guard pairingStatus.isReadyForBuiltInStikJIT else {
-                if pairingStatus.exists && pairingStatus.kind == .lockdown {
-                    onServerMessage?("Only a legacy Lockdown pairing file was found. The built-in engine needs a RemotePairing file; generate one on-device or import a RemotePairing file.")
-                } else {
-                    onServerMessage?("Pairing file missing or invalid: \(pairingStatus.summaryText). Put a RemotePairing file at Documents/StikJIT/pairingFile.plist and try again.")
-                }
-                return false
-            }
-            let policy = LCLoopbackPolicy.current
-            let probe = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
-            let needLocalDevVPN: Bool
-            switch policy {
-            case .autoLoopbackFirst:
-                needLocalDevVPN = !probe.isReachable
-            case .proxyLoopbackOnly:
-                needLocalDevVPN = false
-            case .localDevVPNOnly:
-                needLocalDevVPN = !probe.isLocalDevVPN
-            }
-            if needLocalDevVPN {
-                let openedVPN = await MainActor.run {
-                    LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: classicMode)
-                }
-                if openedVPN {
-                    onServerMessage?("10.7.0.1 loopback is not reachable; opening LocalDevVPN as a fallback. The app launches as soon as the tunnel is up.")
-                    return true
-                }
-                onServerMessage?("10.7.0.1 loopback is not reachable (\(probe.summaryText)) and LocalDevVPN is not installed. Enable loopback in your proxy app, or install and connect LocalDevVPN, then retry.")
-                return false
-            }
-            if policy == .proxyLoopbackOnly && !probe.isReachable {
-                onServerMessage?("Proxy-loopback-only mode, measured: \(probe.summaryText). Trying the connection without switching VPN.")
-            }
-            // Preflight DDI / RSD reachability in foreground UI before restarting LiveContainer into the game.
-            let docPath = LCPath.docPath.path
-            let preflight = await withCheckedContinuation { (continuation: CheckedContinuation<[String: Any], Never>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let res = (NSExtension.runStikJITUtilityOperation("prepareDevice", docPath: docPath, timeout: 5.0) as? [String: Any]) ?? [:]
-                    continuation.resume(returning: res)
-                }
-            }
-            let ready = (preflight["success"] as? Bool) ?? false
-            if !ready {
-                let reason = (preflight["reason"] as? String) ?? (preflight["error"] as? String) ?? "unknown reason"
-                onServerMessage?("Built-in JIT pre-launch check failed: \(reason)\n\nLoopback: \(probe.summaryText)\nMake sure the 10.7.0.1 loopback (or LocalDevVPN) is up, a RemotePairing file is present, and Developer Mode is enabled.")
-                return false
-            }
-            await MainActor.run {
-                LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
-                LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
-            }
-            return true
         }
         
+        if jitEnabler == .BuiltIn {
+            onServerMessage?(LCStr("strata.jit.builtInRequiresLiveProcess", "Built-in JIT must launch into a LiveProcess guest. Return to the library and retry Launch with JIT."))
+            return false
+        }
         if(jitEnabler == .SideJITServer){
             guard
                   let sideJITServerAddress = groupUserDefaults.string(forKey: "LCSideJITServerAddress"),
@@ -302,20 +249,20 @@ extension LCUtils {
                 return false
             }
             
-            onServerMessage?("Please make sure the VPN is connected if the server is not in your local network.")
+            onServerMessage?(LCStr("strata.jit.vpnHint", "Please make sure the VPN is connected if the server is not in your local network."))
             
             do {
                 let launchJITUrlStr = "\(sideJITServerAddress)/\(deviceUDID)/\(Bundle.main.bundleIdentifier ?? "")"
                 guard let launchJITUrl = URL(string: launchJITUrlStr) else { return false }
                 let session = URLSession.shared
                 
-                onServerMessage?("Contacting SideJITServer at \(sideJITServerAddress)...")
+                onServerMessage?(LCStr("strata.jit.contactSideJIT", "Contacting SideJITServer at %@...", sideJITServerAddress))
                 let request = URLRequest(url: launchJITUrl)
                 let (data, _) = try await session.data(for: request)
                 onServerMessage?(String(decoding: data, as: UTF8.self))
                 
             } catch {
-                onServerMessage?("Failed to contact SideJITServer: \(error)")
+                onServerMessage?(LCStr("strata.jit.contactSideJITFailed", "Failed to contact SideJITServer: %@", String(describing: error)))
             }
             
             return false
@@ -325,11 +272,11 @@ extension LCUtils {
                 JITStresmerEBAddress = "http://[fd00::]:9172"
             }
             
-            onServerMessage?("Please make sure the VPN is connected if the server is not in your local network.")
+            onServerMessage?(LCStr("strata.jit.vpnHint", "Please make sure the VPN is connected if the server is not in your local network."))
             
             do {
                 
-                onServerMessage?("Contacting JitStreamer-EB server at \(JITStresmerEBAddress)...")
+                onServerMessage?(LCStr("strata.jit.contactEB", "Contacting JitStreamer-EB server at %@...", JITStresmerEBAddress))
                 
                 let session = URLSession.shared
                 let decoder = JSONDecoder()
@@ -339,16 +286,16 @@ extension LCUtils {
                 let mountRequest = URLRequest(url: mountStatusUrl)
                 
                 // check mount status
-                onServerMessage?("Checking mount status...")
+                onServerMessage?(LCStr("strata.jit.checkingMount", "Checking mount status..."))
                 let (mountData, _) = try await session.data(for: mountRequest)
                 let mountResponseObj = try decoder.decode(JITStreamerEBMountResponse.self, from: mountData)
                 guard mountResponseObj.ok else {
-                    onServerMessage?(mountResponseObj.error ?? "Mounting failed with unknown error.")
+                    onServerMessage?(mountResponseObj.error ?? LCStr("strata.jit.mountUnknownError", "Mounting failed with unknown error."))
                     return false
                 }
                 if mountResponseObj.mounting {
-                    onServerMessage?("Your device is currently mounting the developer disk image. Leave your device on and connected. Once this finishes, you can run JitStreamer again.")
-                    onServerMessage?("Check \(JITStresmerEBAddress)/mount_status for mounting status.")
+                    onServerMessage?(LCStr("strata.jit.mountingDdi", "Your device is currently mounting the developer disk image. Leave your device on and connected. Once this finishes, you can run JitStreamer again."))
+                    onServerMessage?(LCStr("strata.jit.checkMountStatus", "Check %@/mount_status for mounting status.", JITStresmerEBAddress))
                     if let mountStatusUrl = URL(string: "\(JITStresmerEBAddress)/mount_status") {
                         await UIApplication.shared.open(mountStatusUrl)
                     }
@@ -357,20 +304,20 @@ extension LCUtils {
                 
                 // open safari to use /launch_app api
                 if let mountStatusUrl = URL(string: "\(JITStresmerEBAddress)/launch_app/\(Bundle.main.bundleIdentifier!)") {
-                    onServerMessage?("JIT acquisition will continue in the default browser.")
+                    onServerMessage?(LCStr("strata.jit.continueInBrowser", "JIT acquisition will continue in the default browser."))
                     await UIApplication.shared.open(mountStatusUrl)
                 }
                 return false
                 
                 
             } catch {
-                onServerMessage?("Failed to contact JitStreamer-EB server: \(error)")
+                onServerMessage?(LCStr("strata.jit.contactEBFailed", "Failed to contact JitStreamer-EB server: %@", String(describing: error)))
             }
         } else if jitEnabler == .StosDebug || jitEnabler == .StosDebugLC {
-            guard let appName else { onServerMessage?("Unable to get App Name, Please try again."); return false }
+            guard let appName else { onServerMessage?(LCStr("strata.jit.noAppName", "Unable to get App Name, Please try again.")); return false }
             var launchURLStr = "stosdebug://enableJIT?bundleId=\(Bundle.main.bundleIdentifier!)&appName=\(appName)"
             
-            if let script = externalScript, !script.isEmpty {
+            if let script = script, !script.isEmpty {
                 launchURLStr += "&script=\(script)"
             }
             
@@ -392,12 +339,12 @@ extension LCUtils {
                     }
                 }
                 guard let appToLaunch else {
-                    onServerMessage?("StosDebug is not installed in LiveContainer.")
+                    onServerMessage?(LCStr("strata.jit.stosDebugMissing", "StosDebug is not installed in LiveContainer."))
                     return false
                 }
                 
                 if !appToLaunch.uiIsShared {
-                    onServerMessage?("StosDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue.")
+                    onServerMessage?(LCStr("strata.jit.stosDebugNotShared", "StosDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue."))
                     return false
                 }
                 // check if stosdebug is already running
@@ -411,7 +358,7 @@ extension LCUtils {
                     }
                 }
                 guard let freeScheme else {
-                    onServerMessage?("No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT.")
+                    onServerMessage?(LCStr("strata.jit.noFreeContainer", "No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT."))
                     return false
                 }
                 
@@ -419,11 +366,11 @@ extension LCUtils {
                 LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
                 LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
                 LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
-                onServerMessage?("JIT acquisition will continue in another LiveContainer.")
+                onServerMessage?(LCStr("strata.jit.continueInAnotherLC", "JIT acquisition will continue in another LiveContainer."))
                 
                 await UIApplication.shared.open(launchURL)
             } else {
-                onServerMessage?("JIT acquisition will continue in StosDebug.")
+                onServerMessage?(LCStr("strata.jit.continueInStosDebug", "JIT acquisition will continue in StosDebug."))
                 
                 await UIApplication.shared.open(URL(string: launchURLStr)!)
             }
@@ -431,7 +378,7 @@ extension LCUtils {
         } else if jitEnabler == .StikJIT || jitEnabler == .StikJITLC {
             var launchURLStr = "stikjit://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)"
 
-            if let script = externalScript, !script.isEmpty {
+            if let script = script, !script.isEmpty {
                 launchURLStr += "&script-data=\(script)"
             }
             let launchURL : URL
@@ -453,12 +400,12 @@ extension LCUtils {
                     }
                 }
                 guard let appToLaunch else {
-                    onServerMessage?("StikDebug is not installed in LiveContainer.")
+                    onServerMessage?(LCStr("strata.jit.stikDebugMissing", "StikDebug is not installed in LiveContainer."))
                     return false
                 }
                 
                 if !appToLaunch.uiIsShared {
-                    onServerMessage?("StikDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue.")
+                    onServerMessage?(LCStr("strata.jit.stikDebugNotShared", "StikDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue."))
                     return false
                 }
                 // check if stikdebug is already running
@@ -472,7 +419,7 @@ extension LCUtils {
                     }
                 }
                 guard let freeScheme else {
-                    onServerMessage?("No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT.")
+                    onServerMessage?(LCStr("strata.jit.noFreeContainer", "No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT."))
                     return false
                 }
                 
@@ -480,15 +427,15 @@ extension LCUtils {
                 LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
                 LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
                 LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
-                onServerMessage?("JIT acquisition will continue in another LiveContainer.")
+                onServerMessage?(LCStr("strata.jit.continueInAnotherLC", "JIT acquisition will continue in another LiveContainer."))
                 
             } else {
                 launchURL = URL(string: launchURLStr)!
-                onServerMessage?("JIT acquisition will continue in StikDebug.")
+                onServerMessage?(LCStr("strata.jit.continueInStikDebug", "JIT acquisition will continue in StikDebug."))
             }
             await UIApplication.shared.open(launchURL)
         } else if jitEnabler == .SideStore {
-            onServerMessage?("JIT acquisition will continue in SideStore.")
+            onServerMessage?(LCStr("strata.jit.continueInSideStore", "JIT acquisition will continue in SideStore."))
             let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)")!
             await UIApplication.shared.open(launchURL)
         }
@@ -597,58 +544,4 @@ extension LCUtils {
             try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
         }
     }
-
-    static func openSideStoreWithLoopbackCheck(
-        delegate: LCAppModelDelegate? = nil,
-        autoRefreshAll: Bool = false,
-        onStatusMessage: ((String) -> Void)? = nil
-    ) {
-        let targetURL = autoRefreshAll ? "sidestore://refreshall" : nil
-        Task {
-            let policy = LCLoopbackPolicy.current
-            let probe = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
-
-            let canProceedDirectly: Bool
-            switch policy {
-            case .autoLoopbackFirst:
-                canProceedDirectly = probe.isReachable
-            case .proxyLoopbackOnly:
-                canProceedDirectly = true
-            case .localDevVPNOnly:
-                canProceedDirectly = probe.isLocalDevVPN
-            }
-
-            if canProceedDirectly {
-                await MainActor.run {
-                    if policy == .proxyLoopbackOnly && !probe.isReachable {
-                        onStatusMessage?("Proxy-loopback-only mode, measured: \(probe.summaryText). Opening SideStore directly.")
-                    } else if autoRefreshAll {
-                        onStatusMessage?("\(probe.summaryText); refreshing SideStore without switching VPN.")
-                    }
-                    openSideStore(delegate: delegate, urlStr: targetURL)
-                }
-                return
-            }
-
-            let openedFallback = await MainActor.run {
-                LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeSideStoreURL: targetURL ?? "")
-            }
-            if openedFallback {
-                await MainActor.run {
-                    onStatusMessage?(autoRefreshAll
-                        ? "10.7.0.1 loopback is not reachable; opening LocalDevVPN, then refreshing SideStore automatically..."
-                        : "10.7.0.1 loopback is not reachable; opening LocalDevVPN, then SideStore automatically...")
-                }
-                return
-            }
-
-            await MainActor.run {
-                if autoRefreshAll {
-                    onStatusMessage?("10.7.0.1 loopback is not reachable and LocalDevVPN is not installed. Opening SideStore anyway; enable the loopback or install LocalDevVPN to refresh automatically.")
-                }
-                openSideStore(delegate: delegate, urlStr: targetURL)
-            }
-        }
-    }
-
 }

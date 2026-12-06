@@ -1,6 +1,6 @@
 import Foundation
 
-/// `String(describing:)` would surface raw enum case names to the user, so map them to readable text.
+/// `String(describing:)` 会把枚举 case 名直接抛给用户，这里换成可读中文。
 private func jitStageText(_ stage: StikJIT.PreparationStage) -> String {
     switch stage {
     case .checkingReachability:
@@ -81,13 +81,11 @@ enum StrataJITWorker {
                         context.completeRequest(returningItems: nil)
                         return
                     }
-                    guard state.isTXMPresent != nil else { throw NSError(domain: "StrataJIT", code: 3, userInfo: [NSLocalizedDescriptionKey: "Cannot determine device JIT requirements.".loc]) }
+                    guard let txm = state.isTXMPresent else { throw NSError(domain: "StrataJIT", code: 3, userInfo: [NSLocalizedDescriptionKey: "Cannot determine device JIT requirements.".loc]) }
                     let script = input["script"] as? String ?? ""
-                    if state.isTXMPresent == true, script.isEmpty {
-                        report("No per-app JIT script; using the bundled universal script.".loc)
-                    }
+                    if txm && script.isEmpty { throw NSError(domain: "StrataJIT", code: 4, userInfo: [NSLocalizedDescriptionKey: "This guest needs a compatible iOS JIT script. Configure its JIT script in app settings before launching.".loc]) }
                     report("Connecting debugger…".loc)
-                    // An empty script means "developer default", which is the bundled universal script.
+                    // Preserve the guest's existing protocol; never substitute a universal script for an arbitrary engine.
                     try StikJIT.enableJIT(targetPID: pid, pairingFile: pairing, ddiPaths: paths, configuration: config,
                         script: script.isEmpty ? .universal : .customBase64(script), progress: { report($0) })
                     report("JIT request completed.".loc, done: true, success: true)
