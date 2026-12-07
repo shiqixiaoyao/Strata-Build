@@ -1191,12 +1191,15 @@ static void exceptionHandler(NSException *exception) {
 
 #pragma mark - 损坏残留插件隔离
 
-// 旧版把微珠 / 图标网格的 dylib 下载到 Documents/Tweaks（宿主）与
-// AppGroup/LiveContainer/Tweaks（访客），中途被系统打断会留下截断文件。
-// dyld 加载时会因 "segment '__LINKEDIT' ... extends beyond end of file" 直接拒绝，
-// TweakLoader 把错误汇总成「Failed to load tweaks」弹窗，每次启动都弹。
-// 这里在加载之前把这种「头部声明的段范围超出文件长度」的 dylib 改名为 .disabled，
-// TweakLoader 明确跳过 *.disabled，于是既不再报错、也不删用户文件（可手动改回来）。
+// 旧版把微珠 / 图标网格的 dylib 写到 Documents/Tweaks（宿主）与
+// AppGroup/LiveContainer/Tweaks（访客共享）。下载中断时留下的文件有两种坏法：
+//   a) 数据没下完 —— "segment '__LINKEDIT' ... extends beyond end of file"
+//   b) 字符串表没下完 —— "LINKEDIT content 'symbol strings' extends beyond end of segment"
+// dyld 两种都拒绝加载，TweakLoader 把所有失败项汇总成「Failed to load tweaks」弹窗，
+// 每次启动都弹，挡住界面。
+// 这两个名字对应的功能（微珠、图标网格）在本版本已经整块移除，因此这里不再判断文件
+// 是否损坏，只要名字命中就改名 .disabled（TweakLoader 明确跳过 *.disabled）。
+// 改名不删除，用户想要可以自己把后缀去掉；完整性判定结果只写进日志备查。
 
 static BOOL LCFileRangeExceedsLength(NSUInteger length, uint64_t offset, uint64_t size) {
     if (size == 0) {
@@ -1297,8 +1300,8 @@ static BOOL LCIsBlockedPluginLeftoverName(NSString *name) {
     return [lower hasPrefix:@"lcgridlayout"] && [lower hasSuffix:@".dylib"];
 }
 
-// 返回隔离（改名）成功的数量。
-static NSUInteger LCQuarantineTruncatedTweakLeftovers(NSString *folder) {
+// 返回隔离（改名）成功的数量。命中名字即隔离，不看是否损坏。
+static NSUInteger LCQuarantineBlockedTweakLeftovers(NSString *folder) {
     if (folder.length == 0) {
         return 0;
     }
@@ -1313,16 +1316,11 @@ static NSUInteger LCQuarantineTruncatedTweakLeftovers(NSString *folder) {
             continue;
         }
         NSString *path = [folder stringByAppendingPathComponent:name];
+        // 完整性判定仅用于日志，不参与决策。
         NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
-        if (!data) {
-            continue;
-        }
-        BOOL truncated = LCMachODataIsTruncated(data);
-        NSUInteger declared = data.length;
+        BOOL truncated = data ? LCMachODataIsTruncated(data) : NO;
+        NSUInteger size = data.length;
         data = nil; // 解除映射后再改名
-        if (!truncated) {
-            continue;
-        }
         NSString *quarantinedPath = [path stringByAppendingString:@".disabled"];
         if ([fm fileExistsAtPath:quarantinedPath]) {
             [fm removeItemAtPath:quarantinedPath error:nil];
@@ -1330,8 +1328,8 @@ static NSUInteger LCQuarantineTruncatedTweakLeftovers(NSString *folder) {
         NSError *error = nil;
         if ([fm moveItemAtPath:path toPath:quarantinedPath error:&error]) {
             quarantined++;
-            NSLog(@"[LC] quarantined truncated tweak %@ (%lu bytes) -> .disabled", name, (unsigned long)declared);
-            StrataPluginLog(@"quarantined %@ (%lu bytes 被截断) -> %@", name, (unsigned long)declared, quarantinedPath.lastPathComponent);
+            NSLog(@"[LC] quarantined blocked tweak %@ (%lu bytes, truncated=%d) -> .disabled", name, (unsigned long)size, truncated);
+            StrataPluginLog(@"quarantined %@ (%lu bytes, 段越界=%d) -> %@", name, (unsigned long)size, truncated, quarantinedPath.lastPathComponent);
         } else {
             StrataPluginLog(@"quarantine failed %@: %@", name, error.localizedDescription);
         }
@@ -1537,16 +1535,16 @@ int LiveContainerMain(int argc, char *argv[]) {
         void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
     }
 
-    // 隔离被截断的微珠 / 图标网格残留插件：宿主 Documents/Tweaks 与 AppGroup 共享目录各扫一次。
-    // 这些是旧版下载到一半就中断的文件，dyld 会拒绝加载并弹「Failed to load tweaks」。
+    // 隔离微珠 / 图标网格的残留插件（按名字，不判断是否损坏）：宿主 Documents/Tweaks 与 AppGroup 共享目录各扫一次。
+    // 这两个功能已整块移除，文件留着只会让 TweakLoader 每次启动都弹「Failed to load tweaks」。
     {
         NSString *hostDoc = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject.path;
-        NSUInteger quarantined = LCQuarantineTruncatedTweakLeftovers([hostDoc stringByAppendingPathComponent:@"Tweaks"]);
+        NSUInteger quarantined = LCQuarantineBlockedTweakLeftovers([hostDoc stringByAppendingPathComponent:@"Tweaks"]);
         if (lcAppGroupPath.length > 0) {
-            quarantined += LCQuarantineTruncatedTweakLeftovers([lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Tweaks"]);
+            quarantined += LCQuarantineBlockedTweakLeftovers([lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Tweaks"]);
         }
         if (quarantined > 0) {
-            NSLog(@"[LC] quarantined %lu truncated tweak leftover(s)", (unsigned long)quarantined);
+            NSLog(@"[LC] quarantined %lu blocked tweak leftover(s)", (unsigned long)quarantined);
         }
     }
 

@@ -4,9 +4,22 @@
 #include <objc/runtime.h>
 #import "../LiveContainer/utils.h"
 
+static BOOL LCIsBlockedTweakName(NSString *name) {
+    NSString *lower = name.lowercaseString;
+    if ([lower isEqualToString:@"lcfloatingmenu.dylib"]) {
+        return YES;
+    }
+    return [lower hasPrefix:@"lcgridlayout"] && [lower hasSuffix:@".dylib"];
+}
+
 static NSString *loadTweakAtURL(NSURL *url) {
     NSString *tweakPath = url.path;
     NSString *tweak = tweakPath.lastPathComponent;
+    if (LCIsBlockedTweakName(tweak)) {
+        // 微珠与图标网格在本版本已移除；残留文件无论是否完整都不加载，也不计入错误列表。
+        NSLog(@"Skipping removed built-in tweak %@", tweak);
+        return nil;
+    }
     if (![tweakPath hasSuffix:@".dylib"] && ![tweakPath hasSuffix:@".framework"]) {
         return nil;
     }
