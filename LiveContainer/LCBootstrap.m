@@ -1197,9 +1197,11 @@ static void exceptionHandler(NSException *exception) {
 //   b) 字符串表没下完 —— "LINKEDIT content 'symbol strings' extends beyond end of segment"
 // dyld 两种都拒绝加载，TweakLoader 把所有失败项汇总成「Failed to load tweaks」弹窗，
 // 每次启动都弹，挡住界面。
-// 这两个名字对应的功能（微珠、图标网格）在本版本已经整块移除，因此这里不再判断文件
-// 是否损坏，只要名字命中就改名 .disabled（TweakLoader 明确跳过 *.disabled）。
-// 改名不删除，用户想要可以自己把后缀去掉；完整性判定结果只写进日志备查。
+// 这两个名字对应的功能（微珠、图标网格）在本版本已经整块移除，文件本身也是下载残留。
+// 这里把它们移出 Tweaks 目录、放到同级的 LCRemovedTweaks 里（加 .disabled 后缀）：
+//   - 模块（Tweaks）页面回到上游原样，只列用户自己的插件；
+//   - TweakLoader 是上游原样，扫不到这两个文件，不会再弹「Failed to load tweaks」。
+// 只移动不删除，想要找回可以去 LCRemovedTweaks 里取；完整性判定结果只写日志备查。
 
 static BOOL LCFileRangeExceedsLength(NSUInteger length, uint64_t offset, uint64_t size) {
     if (size == 0) {
@@ -1300,7 +1302,7 @@ static BOOL LCIsBlockedPluginLeftoverName(NSString *name) {
     return [lower hasPrefix:@"lcgridlayout"] && [lower hasSuffix:@".dylib"];
 }
 
-// 返回隔离（改名）成功的数量。命中名字即隔离，不看是否损坏。
+// 返回移出成功的数量。命中名字的残留一律移出 Tweaks 目录，不在模块列表里出现。
 static NSUInteger LCQuarantineBlockedTweakLeftovers(NSString *folder) {
     if (folder.length == 0) {
         return 0;
@@ -1310,7 +1312,8 @@ static NSUInteger LCQuarantineBlockedTweakLeftovers(NSString *folder) {
     if (![fm fileExistsAtPath:folder isDirectory:&isDir] || !isDir) {
         return 0;
     }
-    NSUInteger quarantined = 0;
+    NSString *removedFolder = [[folder stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"LCRemovedTweaks"];
+    NSUInteger moved = 0;
     for (NSString *name in [fm contentsOfDirectoryAtPath:folder error:nil]) {
         if (!LCIsBlockedPluginLeftoverName(name)) {
             continue;
@@ -1320,21 +1323,26 @@ static NSUInteger LCQuarantineBlockedTweakLeftovers(NSString *folder) {
         NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
         BOOL truncated = data ? LCMachODataIsTruncated(data) : NO;
         NSUInteger size = data.length;
-        data = nil; // 解除映射后再改名
-        NSString *quarantinedPath = [path stringByAppendingString:@".disabled"];
-        if ([fm fileExistsAtPath:quarantinedPath]) {
-            [fm removeItemAtPath:quarantinedPath error:nil];
-        }
+        data = nil; // 解除映射后再移动
+        NSString *targetName = [name hasSuffix:@".disabled"] ? name : [name stringByAppendingString:@".disabled"];
+        NSString *targetPath = [removedFolder stringByAppendingPathComponent:targetName];
         NSError *error = nil;
-        if ([fm moveItemAtPath:path toPath:quarantinedPath error:&error]) {
-            quarantined++;
-            NSLog(@"[LC] quarantined blocked tweak %@ (%lu bytes, truncated=%d) -> .disabled", name, (unsigned long)size, truncated);
-            StrataPluginLog(@"quarantined %@ (%lu bytes, 段越界=%d) -> %@", name, (unsigned long)size, truncated, quarantinedPath.lastPathComponent);
+        if (![fm createDirectoryAtPath:removedFolder withIntermediateDirectories:YES attributes:nil error:&error]) {
+            StrataPluginLog(@"quarantine failed %@: %@", name, error.localizedDescription);
+            continue;
+        }
+        if ([fm fileExistsAtPath:targetPath]) {
+            [fm removeItemAtPath:targetPath error:nil];
+        }
+        if ([fm moveItemAtPath:path toPath:targetPath error:&error]) {
+            moved++;
+            NSLog(@"[LC] moved removed built-in tweak %@ (%lu bytes, truncated=%d) out of %@", name, (unsigned long)size, truncated, folder.lastPathComponent);
+            StrataPluginLog(@"removed leftover %@ (%lu bytes, 段越界=%d) -> %@", name, (unsigned long)size, truncated, targetPath);
         } else {
             StrataPluginLog(@"quarantine failed %@: %@", name, error.localizedDescription);
         }
     }
-    return quarantined;
+    return moved;
 }
 
 int LiveContainerMain(int argc, char *argv[]) {
@@ -1535,16 +1543,17 @@ int LiveContainerMain(int argc, char *argv[]) {
         void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
     }
 
-    // 隔离微珠 / 图标网格的残留插件（按名字，不判断是否损坏）：宿主 Documents/Tweaks 与 AppGroup 共享目录各扫一次。
-    // 这两个功能已整块移除，文件留着只会让 TweakLoader 每次启动都弹「Failed to load tweaks」。
+    // 把微珠 / 图标网格的残留 dylib 移出 Tweaks 目录（按名字，不看是否损坏）：
+    // 宿主 Documents/Tweaks 与 AppGroup 共享目录各扫一次，目的目录是同级的 LCRemovedTweaks。
+    // 这两个功能已整块移除，文件留在列表里只会让人以为「模块都关了」，还会让 TweakLoader 弹错。
     {
         NSString *hostDoc = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject.path;
-        NSUInteger quarantined = LCQuarantineBlockedTweakLeftovers([hostDoc stringByAppendingPathComponent:@"Tweaks"]);
+        NSUInteger removed = LCQuarantineBlockedTweakLeftovers([hostDoc stringByAppendingPathComponent:@"Tweaks"]);
         if (lcAppGroupPath.length > 0) {
-            quarantined += LCQuarantineBlockedTweakLeftovers([lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Tweaks"]);
+            removed += LCQuarantineBlockedTweakLeftovers([lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Tweaks"]);
         }
-        if (quarantined > 0) {
-            NSLog(@"[LC] quarantined %lu blocked tweak leftover(s)", (unsigned long)quarantined);
+        if (removed > 0) {
+            NSLog(@"[LC] moved %lu removed built-in tweak leftover(s) out of Tweaks", (unsigned long)removed);
         }
     }
 
