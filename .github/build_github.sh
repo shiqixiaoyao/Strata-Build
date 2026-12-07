@@ -231,6 +231,23 @@ mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/PlugIns/AltWidg
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable LiveWidgetExtension"  ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/Info.plist
 mv ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/AltWidgetExtension ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension
 
+# 固定内置 SideStore 版本
+# 上面的 wget 永远取当天夜间版：2026-11-07 那版在设备上能进，12-06 那版进不去。
+# 这里用固定下来的 0.7.0-20261107.512 覆盖，保证每次构建出来的商店都是同一个可用版本。
+SS_PIN=./Scripts/pinned/SideStoreApp-0.7.0-20261107.512.tar.gz
+if [ -f "$SS_PIN" ]; then
+  rm -rf ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework
+  tar -xzf "$SS_PIN" -C ./Payload/LiveContainer.app/Frameworks/
+  rm -rf ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/PlugIns
+  cp ./.github/sidelc/LCAppInfo.plist ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/
+  if [ -d ./Payload/LiveContainer.app/zh-Hans.lproj ]; then
+    mkdir -p ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj
+    cp ./Payload/LiveContainer.app/zh-Hans.lproj/Localizable.strings ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/
+  fi
+  ldid -S"" ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
+  echo "pinned SideStore $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Info.plist)"
+fi
+
 # Sign
 rm -r .zsign_cache
 find payloadlc/Payload -type d -name "_CodeSignature" -exec rm -r {} +
