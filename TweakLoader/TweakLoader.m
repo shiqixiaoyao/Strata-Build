@@ -94,7 +94,11 @@ static void TweakLoaderConstructor() {
     includingPropertiesForKeys:@[] options:0 error:nil];
     NSString *tweakFolderName = NSUserDefaults.guestAppInfo[@"LCTweakFolder"];
     
-    if([globalTweaks count] <= 1 && tweakFolderName.length == 0) {
+    // 上游这里写的是 <= 1：全局目录里只有 1 个插件时会被当成「没有插件」直接返回，
+    // 于是单独装一个 LCGridLayout 这类插件永远不会被加载（Kan9e 的说明里也记了这一条）。
+    // 本版本已经把内置插件全部移出全局目录，用户自己装的插件通常就只剩一个，
+    // 因此这里只保留真正为空的判断，加载流程本身与上游一致。
+    if([globalTweaks count] == 0 && tweakFolderName.length == 0) {
         // nothing to load
         return;
     }
