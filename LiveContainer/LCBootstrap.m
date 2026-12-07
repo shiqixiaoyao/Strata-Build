@@ -1197,10 +1197,11 @@ static void exceptionHandler(NSException *exception) {
 //   b) 字符串表没下完 —— "LINKEDIT content 'symbol strings' extends beyond end of segment"
 // dyld 两种都拒绝加载，TweakLoader 把所有失败项汇总成「Failed to load tweaks」弹窗，
 // 每次启动都弹，挡住界面。
-// 这两个名字对应的功能（微珠、图标网格）在本版本已经整块移除，文件本身也是下载残留。
-// 这里把它们移出 Tweaks 目录、放到同级的 LCRemovedTweaks 里（加 .disabled 后缀）：
+// 微珠对应的功能（悬浮菜单）在本版本已经整块移除，同名文件一定是旧版下载残留；
+// 图标网格这边不同：用户会自己装 LCGridLayout 插件，所以只清理确实损坏的那份。
+// 处理方式都是移出 Tweaks 目录、放到同级的 LCRemovedTweaks 里（加 .disabled 后缀）：
 //   - 模块（Tweaks）页面回到上游原样，只列用户自己的插件；
-//   - TweakLoader 是上游原样，扫不到这两个文件，不会再弹「Failed to load tweaks」。
+//   - TweakLoader 是上游原样，扫不到这些文件，不会再弹「Failed to load tweaks」。
 // 只移动不删除，想要找回可以去 LCRemovedTweaks 里取；完整性判定结果只写日志备查。
 
 static BOOL LCFileRangeExceedsLength(NSUInteger length, uint64_t offset, uint64_t size) {
@@ -1294,15 +1295,19 @@ static BOOL LCMachODataIsTruncated(NSData *data) {
     return NO;
 }
 
-static BOOL LCIsBlockedPluginLeftoverName(NSString *name) {
+// 微珠：功能已整块移除，同名文件一定是旧版残留，直接移走。
+static BOOL LCIsFloatingMenuLeftoverName(NSString *name) {
+    return [name.lowercaseString isEqualToString:@"lcfloatingmenu.dylib"];
+}
+
+// 图标网格：用户可能自己装了 LCGridLayout 插件（Kan9e 那版），健康文件必须保留；
+// 只有确实是坏文件的才移走，判定放在调用处（LCMachODataIsTruncated）。
+static BOOL LCIsGridLayoutTweakName(NSString *name) {
     NSString *lower = name.lowercaseString;
-    if ([lower isEqualToString:@"lcfloatingmenu.dylib"]) {
-        return YES;
-    }
     return [lower hasPrefix:@"lcgridlayout"] && [lower hasSuffix:@".dylib"];
 }
 
-// 返回移出成功的数量。命中名字的残留一律移出 Tweaks 目录，不在模块列表里出现。
+// 返回移出成功的数量。微珠残留无条件移走；图标网格只在文件损坏时移走。
 static NSUInteger LCQuarantineBlockedTweakLeftovers(NSString *folder) {
     if (folder.length == 0) {
         return 0;
@@ -1315,15 +1320,20 @@ static NSUInteger LCQuarantineBlockedTweakLeftovers(NSString *folder) {
     NSString *removedFolder = [[folder stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"LCRemovedTweaks"];
     NSUInteger moved = 0;
     for (NSString *name in [fm contentsOfDirectoryAtPath:folder error:nil]) {
-        if (!LCIsBlockedPluginLeftoverName(name)) {
+        BOOL floatingMenu = LCIsFloatingMenuLeftoverName(name);
+        BOOL gridLayout = LCIsGridLayoutTweakName(name);
+        if (!floatingMenu && !gridLayout) {
             continue;
         }
         NSString *path = [folder stringByAppendingPathComponent:name];
-        // 完整性判定仅用于日志，不参与决策。
         NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
         BOOL truncated = data ? LCMachODataIsTruncated(data) : NO;
         NSUInteger size = data.length;
         data = nil; // 解除映射后再移动
+        // 图标网格是用户自己装的插件，只清理确定损坏的文件，健康的原样保留。
+        if (gridLayout && !truncated) {
+            continue;
+        }
         NSString *targetName = [name hasSuffix:@".disabled"] ? name : [name stringByAppendingString:@".disabled"];
         NSString *targetPath = [removedFolder stringByAppendingPathComponent:targetName];
         NSError *error = nil;

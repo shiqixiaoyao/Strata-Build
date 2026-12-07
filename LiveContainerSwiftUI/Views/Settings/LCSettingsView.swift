@@ -65,6 +65,7 @@ struct LCSettingsView: View {
     @State var store : Store = .Unknown
     
     @AppStorage("LCLoadTweaksToSelf") var injectToLCItelf = false
+    @AppStorage("LCJITFullScreenLaunch", store: LCUtils.appGroupUserDefault) var jitFullScreenLaunch = true
     @AppStorage("LCIgnoreJITOnLaunch") var ignoreJITOnLaunch = false
     @AppStorage("LCSelected32BitEmulator", store: LCUtils.appGroupUserDefault) var selected32BitEmulator : String = ""
     @AppStorage("LCKeepSelectedWhenQuit") var keepSelectedWhenQuit = false
@@ -198,6 +199,14 @@ struct LCSettingsView: View {
                             LCBuiltInJITSetupView()
                         } label: {
                             Text("lc.jit.setup.open".loc)
+                        }
+                        Toggle(isOn: $jitFullScreenLaunch) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("JIT 全屏启动")
+                                Text("打开后，需要 JIT 的 App 直接全屏启动，不会进多任务窗口；关掉则回到官方行为（iOS 17.4+ 内置 JIT 走多任务）。")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
 

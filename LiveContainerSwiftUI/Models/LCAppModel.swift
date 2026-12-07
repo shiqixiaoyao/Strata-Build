@@ -251,7 +251,12 @@ class LCAppModel: ObservableObject, Hashable {
         let builtInJIT = LCUtils.appGroupUserDefault.integer(forKey: "LCJITEnablerType") == JITEnablerType.BuiltIn.rawValue
             && (forceJIT ?? (appInfo.isJITNeeded || appInfo.is32bit))
         var guestSceneLaunch = multitask
-        if #available(iOS 17.4, *), builtInJIT { guestSceneLaunch = true }
+        // 用户要求：开 JIT 时全屏启动，不要被塞进多任务窗口。
+        // 默认 LCJITFullScreenLaunch = true（未写入过即为 true），此时 JIT 走经典流程：
+        // 先启用 JIT 再直接从宿主拉起访客，画面是全屏的。
+        // 若把设置里那个开关关掉，行为回到上游 3.10.9：iOS 17.4+ 的「内置」JIT 走多任务 guest scene。
+        let jitFullScreenLaunch = (LCUtils.appGroupUserDefault.object(forKey: "LCJITFullScreenLaunch") as? Bool) ?? true
+        if #available(iOS 17.4, *), builtInJIT, !jitFullScreenLaunch { guestSceneLaunch = true }
         
         if MultitaskManager.isMultitasking() || multitask,
            let currentDataFolder {
