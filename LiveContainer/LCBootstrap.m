@@ -19,6 +19,9 @@
 #include "../litehook/src/litehook.h"
 #import "Tweaks/Tweaks.h"
 #include <mach-o/ldsyms.h>
+#include <mach-o/loader.h>
+#include <mach-o/fat.h>
+#include <libkern/OSByteOrder.h>
 
 extern char **environ;
 static int (*appMain)(int, char**, char**);
@@ -1186,6 +1189,156 @@ static void exceptionHandler(NSException *exception) {
     }
 }
 
+#pragma mark - 损坏残留插件隔离
+
+// 旧版把微珠 / 图标网格的 dylib 下载到 Documents/Tweaks（宿主）与
+// AppGroup/LiveContainer/Tweaks（访客），中途被系统打断会留下截断文件。
+// dyld 加载时会因 "segment '__LINKEDIT' ... extends beyond end of file" 直接拒绝，
+// TweakLoader 把错误汇总成「Failed to load tweaks」弹窗，每次启动都弹。
+// 这里在加载之前把这种「头部声明的段范围超出文件长度」的 dylib 改名为 .disabled，
+// TweakLoader 明确跳过 *.disabled，于是既不再报错、也不删用户文件（可手动改回来）。
+
+static BOOL LCFileRangeExceedsLength(NSUInteger length, uint64_t offset, uint64_t size) {
+    if (size == 0) {
+        return NO;
+    }
+    if (offset > (uint64_t)length) {
+        return YES;
+    }
+    return (offset + size) > (uint64_t)length;
+}
+
+// 只判定「确定被截断」的情况；无法识别的格式一律返回 NO，绝不误伤正常文件。
+static BOOL LCMachODataIsTruncated(NSData *data) {
+    NSUInteger length = data.length;
+    if (length < 28) {
+        return NO;
+    }
+    const uint8_t *base = (const uint8_t *)data.bytes;
+    uint32_t magic = *(const uint32_t *)base;
+    uint32_t magicBE = OSSwapInt32(magic);
+
+    if (magicBE == FAT_MAGIC || magicBE == FAT_MAGIC_64) {
+        BOOL is64 = (magicBE == FAT_MAGIC_64);
+        uint32_t nfat = OSSwapBigToHostInt32(*(const uint32_t *)(base + 4));
+        if (nfat == 0 || nfat > 64) {
+            return NO;
+        }
+        NSUInteger per = is64 ? sizeof(struct fat_arch_64) : sizeof(struct fat_arch);
+        if (LCFileRangeExceedsLength(length, 8, (uint64_t)nfat * per)) {
+            return YES;
+        }
+        for (uint32_t i = 0; i < nfat; i++) {
+            const uint8_t *entry = base + 8 + (NSUInteger)i * per;
+            uint64_t offset = 0;
+            uint64_t size = 0;
+            if (is64) {
+                struct fat_arch_64 arch;
+                memcpy(&arch, entry, sizeof(arch));
+                offset = OSSwapBigToHostInt64(arch.offset);
+                size = OSSwapBigToHostInt64(arch.size);
+            } else {
+                struct fat_arch arch;
+                memcpy(&arch, entry, sizeof(arch));
+                offset = OSSwapBigToHostInt32(arch.offset);
+                size = OSSwapBigToHostInt32(arch.size);
+            }
+            if (LCFileRangeExceedsLength(length, offset, size)) {
+                return YES;
+            }
+        }
+        return NO;
+    }
+
+    BOOL is64 = (magic == MH_MAGIC_64);
+    BOOL is32 = (magic == MH_MAGIC);
+    if (!is64 && !is32) {
+        return NO;
+    }
+    uint32_t ncmds = *(const uint32_t *)(base + 16);
+    uint32_t sizeofcmds = *(const uint32_t *)(base + 20);
+    uint64_t headerSize = is64 ? sizeof(struct mach_header_64) : sizeof(struct mach_header);
+    if (LCFileRangeExceedsLength(length, headerSize, sizeofcmds)) {
+        return YES;
+    }
+    uint64_t cursor = headerSize;
+    for (uint32_t i = 0; i < ncmds; i++) {
+        if (cursor + 8 > (uint64_t)length) {
+            return YES;
+        }
+        uint32_t cmd = *(const uint32_t *)(base + cursor);
+        uint32_t cmdsize = *(const uint32_t *)(base + cursor + 4);
+        if (cmdsize < 8 || cursor + cmdsize > (uint64_t)length) {
+            return YES;
+        }
+        if (is64 && cmd == LC_SEGMENT_64 && cmdsize >= sizeof(struct segment_command_64)) {
+            struct segment_command_64 seg;
+            memcpy(&seg, base + cursor, sizeof(seg));
+            if (LCFileRangeExceedsLength(length, seg.fileoff, seg.filesize)) {
+                return YES;
+            }
+        } else if (is32 && cmd == LC_SEGMENT && cmdsize >= sizeof(struct segment_command)) {
+            struct segment_command seg;
+            memcpy(&seg, base + cursor, sizeof(seg));
+            if (LCFileRangeExceedsLength(length, seg.fileoff, seg.filesize)) {
+                return YES;
+            }
+        }
+        cursor += cmdsize;
+    }
+    return NO;
+}
+
+static BOOL LCIsBlockedPluginLeftoverName(NSString *name) {
+    NSString *lower = name.lowercaseString;
+    if ([lower isEqualToString:@"lcfloatingmenu.dylib"]) {
+        return YES;
+    }
+    return [lower hasPrefix:@"lcgridlayout"] && [lower hasSuffix:@".dylib"];
+}
+
+// 返回隔离（改名）成功的数量。
+static NSUInteger LCQuarantineTruncatedTweakLeftovers(NSString *folder) {
+    if (folder.length == 0) {
+        return 0;
+    }
+    NSFileManager *fm = NSFileManager.defaultManager;
+    BOOL isDir = NO;
+    if (![fm fileExistsAtPath:folder isDirectory:&isDir] || !isDir) {
+        return 0;
+    }
+    NSUInteger quarantined = 0;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:folder error:nil]) {
+        if (!LCIsBlockedPluginLeftoverName(name)) {
+            continue;
+        }
+        NSString *path = [folder stringByAppendingPathComponent:name];
+        NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
+        if (!data) {
+            continue;
+        }
+        BOOL truncated = LCMachODataIsTruncated(data);
+        NSUInteger declared = data.length;
+        data = nil; // 解除映射后再改名
+        if (!truncated) {
+            continue;
+        }
+        NSString *quarantinedPath = [path stringByAppendingString:@".disabled"];
+        if ([fm fileExistsAtPath:quarantinedPath]) {
+            [fm removeItemAtPath:quarantinedPath error:nil];
+        }
+        NSError *error = nil;
+        if ([fm moveItemAtPath:path toPath:quarantinedPath error:&error]) {
+            quarantined++;
+            NSLog(@"[LC] quarantined truncated tweak %@ (%lu bytes) -> .disabled", name, (unsigned long)declared);
+            StrataPluginLog(@"quarantined %@ (%lu bytes 被截断) -> %@", name, (unsigned long)declared, quarantinedPath.lastPathComponent);
+        } else {
+            StrataPluginLog(@"quarantine failed %@: %@", name, error.localizedDescription);
+        }
+    }
+    return quarantined;
+}
+
 int LiveContainerMain(int argc, char *argv[]) {
     lcMainBundle = [NSBundle mainBundle];
     lcUserDefaults = NSUserDefaults.standardUserDefaults;
@@ -1382,6 +1535,19 @@ int LiveContainerMain(int argc, char *argv[]) {
     
     if(sideStoreExist) {
         void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
+    }
+
+    // 隔离被截断的微珠 / 图标网格残留插件：宿主 Documents/Tweaks 与 AppGroup 共享目录各扫一次。
+    // 这些是旧版下载到一半就中断的文件，dyld 会拒绝加载并弹「Failed to load tweaks」。
+    {
+        NSString *hostDoc = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject.path;
+        NSUInteger quarantined = LCQuarantineTruncatedTweakLeftovers([hostDoc stringByAppendingPathComponent:@"Tweaks"]);
+        if (lcAppGroupPath.length > 0) {
+            quarantined += LCQuarantineTruncatedTweakLeftovers([lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Tweaks"]);
+        }
+        if (quarantined > 0) {
+            NSLog(@"[LC] quarantined %lu truncated tweak leftover(s)", (unsigned long)quarantined);
+        }
     }
 
     // 微珠和 Orbit 编在 TweakLoader.dylib 里（和 v19 一致），但只在访客进程里启动。
